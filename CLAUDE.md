@@ -1173,48 +1173,13 @@ If a request would pull Phase 2/3 work into Phase 1, flag it rather than silentl
 
 ## Launch Control — work is tracked in Notion
 
-This repo's remaining work lives in the **Launch Control** workspace in Notion, not in the
-markdown plans under `docs/`. Those documents are still the reference for *how* to do
-things; Notion is the record of *what is left* and *what counts as finished*. Where the two
-disagree, Notion wins — several of the docs here are demonstrably stale, and one of the
-stories exists specifically to fix that.
+What is left on this repo is tracked on the Launch Control board in Notion, under story IDs
+prefixed **`CF-`**; `.claude/launch-control.json` holds the connection. The `lc` plugin's
+commands and session hooks carry the workflow and its rules.
 
-Story IDs for this project are prefixed **`CF-`**. Connection details are in
-`.claude/launch-control.json`.
+The markdown plans under `docs/` are still the reference for *how* to do things, but several
+are stale: where they disagree with the board about what is left or what counts as finished,
+the board wins.
 
-### The loop
-
-| | |
-|---|---|
-| `/lc:next` | Pull the next unblocked story a session can actually do |
-| `/lc:mine` | The launch blockers only YOU can do, longest lead time first |
-| `/lc:start CF-01` | Claim one, flip it to In Progress, load its Done-when and traps |
-| `/lc:done` | Verify the acceptance criteria, tick it off, unblock what was waiting |
-| `/lc:status` | Where this project stands |
-| `/lc:groom <thing>` | File something you discovered mid-session |
-| `/lc:reconcile` | Re-check open stories against the actual repo and correct the board |
-
-### Rules
-
-- **Bind before you build.** Substantive work should be attached to a story. If the user
-  asks for something that is not on the backlog, `/lc:groom` it first, then `/lc:start` it. One
-  session, one story.
-- **Done means the criteria are met, not that the code is written.** `/lc:done` re-reads the
-  story's **Done when** field and actually runs whatever verifies it. If a clause is not
-  satisfied, say which one and leave the story open. Never tick something off to be tidy.
-- **Read the traps field.** Every story carries a **Notes and traps** field holding what
-  the audit found — the silent failure modes, the ordering traps, the things that already
-  cost days once. It is not decoration.
-- **Code ships through a PR.** `/lc:done` branches as `cf-01-short-slug`, commits with the
-  story ID leading the subject, pushes, opens a PR, and waits for CI. **`/lc:done` never merges here** — merging to `main` deploys to production. It stops at a green PR with the story in `In Review`; you merge when you want to ship.
-  A story stays `In Review` while its PR is open — it is not Done until the code is on `main`,
-  and a story in `In Review` unblocks nothing.
-- **CI is evaluated, not delegated.** Never `gh pr merge --auto`, never `--admin`. Zero checks
-  having run is not a pass.
-- **Keep the tracker honest.** If you learn something that makes another story wrong,
-  update that story too. A stale tracker is the problem this replaced.
-- **Dependencies are a relation, not text.** `Blocked by` holds page links; `Blocked by IDs`
-  and `Blocker status` are rollups that render in Notion but return opaque handles to the API.
-  `Status = Ready` already means unblocked — treat the relation as the check, not the lookup.
-- Prefer Notion `query_data_sources` in **view mode** — it is unquota'd on this plan.
-  SQL mode is metered.
+**Merging to `main` deploys concertfinder.app**, so `/lc:done` stops at a green PR with the
+story In Review. Peter merges when he wants to ship.
