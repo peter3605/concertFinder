@@ -103,6 +103,31 @@ func (s *Service) Compute(ctx context.Context, u User) ([]spotify.ScoredArtist, 
 		slog.Warn("affinity: some sources failed to hydrate",
 			"user", u.ID, "failed", len(hydrateErrs), "errs", errors.Join(hydrateErrs...))
 	}
+	// A profile thinned by a used-up quota is not a profile to keep. The
+	// partial-hydration rule above exists for sources that are broken for
+	// this user; QUOTA_EXCEEDED says nothing about the user, only that the
+	// app's account-level Spotify allowance is spent for now. Overwriting a
+	// good profile with whatever got through before the quota ran out would
+	// trade a complete profile for a thinner one, and keep the thinner one
+	// for the full TTL, purely because of when the refresh happened to run.
+	// So when every failure was the quota and a fresh profile is already
+	// stored, leave that profile untouched and report the quota, which the
+	// refresh worker turns into a snooze until Spotify will answer again.
+	//
+	// Only when *every* failure was the quota: a source failing for any other
+	// reason is the case the partial rule was written for, and that rule
+	// still applies. And only over a fresh profile: an expired one is not
+	// read by anything, so a partial profile replacing it is still the
+	// better answer than none.
+	if quotaOnly(hydrateErrs) {
+		_, _, fresh, err := db.LoadFreshAffinityProfile(ctx, s.Pool, u.ID, s.TTL)
+		if err != nil {
+			return nil, fmt.Errorf("load affinity: %w", err)
+		}
+		if fresh {
+			return nil, fmt.Errorf("hydrate: kept stored profile: %w", spotify.ErrQuotaExceeded)
+		}
+	}
 	artists := spotify.ScoreArtists(sources)
 	if len(artists) == 0 {
 		// No signal at all. Persisting this would cache an empty profile for
@@ -117,4 +142,19 @@ func (s *Service) Compute(ctx context.Context, u User) ([]spotify.ScoredArtist, 
 		return artists, fmt.Errorf("save: %w", err)
 	}
 	return artists, nil
+}
+
+// quotaOnly reports whether hydration failed and every failure was Spotify's
+// QUOTA_EXCEEDED. No failures at all is false: a complete profile is always
+// worth saving.
+func quotaOnly(errs []error) bool {
+	if len(errs) == 0 {
+		return false
+	}
+	for _, err := range errs {
+		if !errors.Is(err, spotify.ErrQuotaExceeded) {
+			return false
+		}
+	}
+	return true
 }

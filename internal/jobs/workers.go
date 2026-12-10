@@ -66,10 +66,40 @@ func (w *RefreshAffinityWorker) Work(ctx context.Context, job *river.Job[Refresh
 			slog.Info("affinity refresh skipped: spotify disconnected", "user_id", user.ID)
 			return nil
 		}
+		if errors.Is(err, spotify.ErrQuotaExceeded) {
+			// The app's Spotify quota is used up. That is not this job
+			// failing: retrying within river's backoff would only meet the
+			// same refusal (the client will not even send it) and spend one
+			// of AffinityMaxAttempts each time, so three refusals inside the
+			// quota window would discard a refresh that is perfectly able to
+			// succeed later. A snooze waits exactly as long as the client
+			// will and does not count as an attempt. The stored profile is
+			// untouched (affinity.Service.Compute), so the user keeps their
+			// feed meanwhile.
+			d := quotaSnooze(w.Affinity.Spotify.QuotaExhaustedUntil(), time.Now())
+			slog.Info("affinity refresh snoozed: spotify quota exceeded", "user_id", user.ID, "snooze", d)
+			return river.JobSnooze(d)
+		}
 		return err
 	}
 	slog.Info("refreshed affinity", "user_id", user.ID)
 	return nil
+}
+
+// minQuotaSnooze is the shortest a quota snooze may be. The client's window
+// can lapse between the refusal and this read (QuotaExhaustedUntil then
+// reports zero), and a zero snooze makes the job available at once, which
+// would turn a quota refusal into a tight loop of jobs.
+const minQuotaSnooze = time.Minute
+
+// quotaSnooze is how long to snooze a job refused by Spotify's quota: until
+// the client will send again, and never less than minQuotaSnooze.
+func quotaSnooze(until, now time.Time) time.Duration {
+	d := until.Sub(now)
+	if d < minQuotaSnooze {
+		d = minQuotaSnooze
+	}
+	return d
 }
 
 // ScanConcertsWorker runs the full concert scan for one user + location and
