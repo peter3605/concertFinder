@@ -177,14 +177,29 @@ func TestInviteGateCanBeTurnedOff(t *testing.T) {
 	}
 }
 
-// SPOTIFY_MAX_USERS defaults to Spotify's Development Mode allowlist size,
-// and zero is a real cap ("no new Spotify accounts") rather than "unlimited".
-// A negative or unparseable value keeps the default instead of disabling it.
+// SPOTIFY_MAX_USERS defaults to 5. Spotify's Personal tier admits the app's
+// owner plus up to five other accounts, and the default counts the owner's
+// own account among the five. Zero is a real cap ("no new Spotify accounts")
+// rather than "unlimited". A negative or unparseable value keeps the default
+// instead of disabling it.
 func TestSpotifyMaxUsers(t *testing.T) {
 	for v, want := range map[string]int{"": 5, "3": 3, "0": 0, "-1": 5, "lots": 5} {
 		t.Setenv("SPOTIFY_MAX_USERS", v)
 		if got := loadDefaults(t).SpotifyMaxUsers; got != want {
 			t.Errorf("SPOTIFY_MAX_USERS=%q -> %d, want %d", v, got, want)
+		}
+	}
+}
+
+// SPOTIFY_MAX_CONCURRENCY bounds in-flight Spotify requests process-wide.
+// Unlike SPOTIFY_MAX_USERS, zero is not a meaningful value -- no slots would
+// deadlock every Spotify call -- so it, and anything unparseable, means the
+// default rather than "unlimited", which is the burst the bound exists to stop.
+func TestSpotifyMaxConcurrency(t *testing.T) {
+	for v, want := range map[string]int{"": 4, "1": 1, "8": 8, "0": 4, "-2": 4, "many": 4} {
+		t.Setenv("SPOTIFY_MAX_CONCURRENCY", v)
+		if got := loadDefaults(t).SpotifyMaxConcurrency; got != want {
+			t.Errorf("SPOTIFY_MAX_CONCURRENCY=%q -> %d, want %d", v, got, want)
 		}
 	}
 }

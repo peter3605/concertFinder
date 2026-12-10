@@ -155,11 +155,14 @@ type Config struct {
 	// at startup, because a gate nobody can see is the other way this goes
 	// wrong.
 	//
-	// Spotify's Development Mode allowlist is a second, stricter gate in
-	// front of this one for Spotify sign-ins, and it is permanent: Extended
-	// Quota Mode is open only to organizations with 250k monthly active
-	// users (docs/public-path.md). This gate is what bounds every other way
-	// in.
+	// Spotify's own User Management list is a second, stricter gate in front
+	// of this one for Spotify sign-ins. The app is on Spotify's Personal tier
+	// (the platform terms of 2026-12-08, applied to existing apps from
+	// 2027-01-07), which admits the owner plus up to five other accounts.
+	// Business tier lifts that but needs a registered business, business
+	// verification (KYB) and Spotify's approval of the integration, and is
+	// not being pursued (docs/public-path.md). This gate is what bounds every
+	// other way in.
 	InviteRequired bool
 
 	// EmailLoginDailyCap is the most sign-in and verification mails the
@@ -183,13 +186,24 @@ type Config struct {
 	ReviewLoginCode  string
 
 	// SpotifyMaxUsers caps how many accounts may hold a Spotify identity
-	// (SPOTIFY_MAX_USERS, default 5 -- the Development Mode allowlist).
+	// (SPOTIFY_MAX_USERS, default 5). The Personal tier admits the app's
+	// owner plus up to five others, six in all; the default of 5 counts the
+	// owner's own account among them, which leaves one place on the Spotify
+	// dashboard that this cap never hands out.
 	// Only a new Spotify signup is refused; returning users never are, and
 	// the refusal happens before any invite code is spent. Zero is a real
 	// cap meaning "no new Spotify accounts". It does not replace the
 	// Spotify dashboard, which remains the real gate; it makes the refusal
 	// ours, with a message, instead of Spotify's.
 	SpotifyMaxUsers int
+
+	// SpotifyMaxConcurrency bounds in-flight Spotify Web API requests across
+	// the whole process (SPOTIFY_MAX_CONCURRENCY, default 4). Spotify's
+	// Personal-tier limits are account-level and include short-burst rate
+	// limits, and without a bound the nightly affinity fanout bursts about 60
+	// requests at once (five river workers times ~13 per hydration). Zero or
+	// an unparseable value means the default, never "unlimited".
+	SpotifyMaxConcurrency int
 
 	// ConcertCacheTTLHours is how long cached per-artist upstream responses
 	// stay trusted. 0 = package default (12h). Longer means fewer quota-
@@ -354,6 +368,10 @@ func Load() (*Config, error) {
 	c.ReviewLoginEmail = strings.ToLower(strings.TrimSpace(os.Getenv("REVIEW_LOGIN_EMAIL")))
 	c.ReviewLoginCode = strings.TrimSpace(os.Getenv("REVIEW_LOGIN_CODE"))
 	c.SpotifyMaxUsers = intEnv("SPOTIFY_MAX_USERS", 5)
+	c.SpotifyMaxConcurrency = intEnv("SPOTIFY_MAX_CONCURRENCY", 4)
+	if c.SpotifyMaxConcurrency < 1 {
+		c.SpotifyMaxConcurrency = 4
+	}
 	c.ConcertCacheTTLHours = intEnv("CONCERT_CACHE_TTL_HOURS", 0)
 	c.DBMaxConns = intEnv("DB_MAX_CONNS", 0)
 

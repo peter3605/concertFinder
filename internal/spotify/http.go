@@ -22,6 +22,17 @@ const (
 // doGETRetry performs an authenticated GET with the retry policy from
 // design §8.2: honor 429 Retry-After (capped 30s), exponential backoff with
 // jitter on 5xx (max 3 retries), no retry on other 4xx. All waits respect ctx.
+//
+// A 429 is two different answers and only one of them is retried. A body
+// carrying "reason": "QUOTA_EXCEEDED" means the app's quota is used up, which
+// no Retry-After sleep clears: it returns ErrQuotaExceeded at once and the
+// Client stops sending until the quota window passes (limits.go). A 429
+// without a reason is an ordinary burst limit and keeps the policy above.
+//
+// Each attempt holds a slot in the Client's process-wide semaphore only while
+// its request is in flight. The slot is released before any backoff or
+// Retry-After sleep, so a request waiting out thirty seconds does not stop
+// other users' requests from going out in the meantime.
 func (c *Client) doGETRetry(ctx context.Context, url, accessToken string) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
@@ -34,8 +45,13 @@ func (c *Client) doGETRetry(ctx context.Context, url, accessToken string) ([]byt
 		}
 		req.Header.Set("Authorization", "Bearer "+accessToken)
 
+		release, err := c.begin(ctx)
+		if err != nil {
+			return nil, err
+		}
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
+			release()
 			lastErr = err
 			if !sleepBackoff(ctx, attempt) {
 				return nil, lastErr
@@ -44,6 +60,7 @@ func (c *Client) doGETRetry(ctx context.Context, url, accessToken string) ([]byt
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 		resp.Body.Close()
+		release()
 		if readErr != nil {
 			lastErr = readErr
 			if !sleepBackoff(ctx, attempt) {
@@ -56,6 +73,10 @@ func (c *Client) doGETRetry(ctx context.Context, url, accessToken string) ([]byt
 		case resp.StatusCode/100 == 2:
 			return body, nil
 		case resp.StatusCode == http.StatusTooManyRequests:
+			if isQuotaExceeded(body) {
+				c.noteQuotaExceeded(resp.Header.Get("Retry-After"), time.Now())
+				return nil, ErrQuotaExceeded
+			}
 			lastErr = fmt.Errorf("spotify 429")
 			// Honor Retry-After, clamped to maxRetryAfter. Clamping must
 			// shorten the wait toward 30s, never collapse it to the
