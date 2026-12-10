@@ -15,6 +15,21 @@ individuals)", alongside a requirement of "at least 250k MAUs" for Extended
 Quota. An individual's app with a handful of users cannot qualify, so CF-09 is
 re-scoped rather than waited on.
 
+> **2026-12-10: Spotify's tiers changed, and the paragraph above is no longer
+> the whole story.** Spotify's developer platform changed on 2026-12-08, and
+> the new terms apply to existing apps from 2027-01-07. Development Mode and
+> Extended Quota are replaced by two tiers. This app is on the **Personal**
+> tier: the app owner plus up to five other Spotify users, an account-level
+> quota shared across all of the owner's Personal apps (endpoints grouped into
+> buckets that share limits, with the numbers unpublished), and rate limits on
+> short bursts. The **Business** tier no longer needs 250k MAU. It needs a
+> registered business, business verification (KYB) and Spotify's approval of
+> the integration. So the public Spotify path is not closed for good, as this
+> document said on 2026-11-08: it exists, at a price this project is not paying
+> now. **Business tier is not being pursued**, and the manual-picks path below
+> remains the way everyone past the Spotify allowance gets in. The paragraph
+> above is kept as written, as the reasoning at the time.
+
 **The short version of what the evidence says:**
 
 | Question | Answer |
@@ -600,6 +615,12 @@ Spotify signup before any invite is spent; returning users are unaffected. It
 does not replace the Spotify dashboard, which remains the real gate. Development
 Mode also requires the app owner to hold Premium: "If the owner's Premium
 subscription lapses, the app will stop working."
+
+*2026-12-10:* under the Personal tier that replaced Development Mode (see the
+note at the top) the dashboard admits the owner plus up to five others, six in
+all. `SPOTIFY_MAX_USERS` stays at 5, counting the owner's own account. The
+same tier puts the app on an account-level quota, which the Spotify client now
+handles separately from ordinary rate limits (`docs/design.md` §8.2).
 
 ---
 

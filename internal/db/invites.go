@@ -27,8 +27,9 @@ type InviteCode struct {
 	DisabledAt *time.Time
 	CreatedAt  time.Time
 	// Spotify marks a code that admits a Spotify signup (migration 0030):
-	// minting one says the operator has added its holder to Spotify's
-	// Development Mode allowlist. An ordinary code admits email and Apple
+	// minting one says the operator has added its holder to the Spotify
+	// app's User Management list (Personal tier: the owner plus up to five
+	// others). An ordinary code admits email and Apple
 	// signups only; a Spotify code admits all three.
 	Spotify bool
 }
@@ -350,7 +351,8 @@ func InviteCodeUsable(ctx context.Context, pool *pgxpool.Pool, code string) (boo
 // code is spent if and only if the user exists.
 //
 // maxSpotifyUsers caps how many Spotify accounts may exist (SPOTIFY_MAX_USERS;
-// NoSpotifyCap disables it). Like the invite gate it fires only on a signup,
+// NoSpotifyCap disables it). Spotify's Personal tier admits the app owner plus
+// up to five others, and the default of 5 counts the owner's own account. Like the invite gate it fires only on a signup,
 // so a returning Spotify user is never refused, and it fires before the
 // redemption, so a refused signup never spends a code.
 func UpsertUserWithAdmission(ctx context.Context, pool *pgxpool.Pool, u User, invite string, requireInvite bool, maxSpotifyUsers int) (User, error) {
@@ -380,10 +382,11 @@ func UpsertUserWithAdmission(ctx context.Context, pool *pgxpool.Pool, u User, in
 	case errors.Is(err, pgx.ErrNoRows):
 		// New account: this is a signup, and signups are what the gate is for.
 		//
-		// The Spotify cap comes first. Spotify's Development Mode allowlist
-		// is the real gate, but a person it refuses has already been sent
-		// through consent and back; this one at least says why, and it must
-		// run before redeemInviteTx so that saying no costs nobody a code.
+		// The Spotify cap comes first. The Spotify app's User Management list
+		// (Personal tier: the owner plus up to five others) is the real
+		// gate, but a person it refuses has already been sent through
+		// consent and back; this one at least says why, and it must run
+		// before redeemInviteTx so that saying no costs nobody a code.
 		if maxSpotifyUsers >= 0 {
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, spotifySignupLock); err != nil {
 				return User{}, fmt.Errorf("spotify cap lock: %w", err)

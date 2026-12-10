@@ -117,12 +117,15 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   clause rather than a read-then-write. The arithmetic behind all of it: a cold
   scan reserves `artists * 2` = 400 permits, so `RATE_CAP_TM_ACCOUNT_DAILY`
   (5000) is ~12 cold scans/day and the nightly fanout spends one per active user.
-  For Spotify sign-ins, Spotify's Development Mode allowlist is a second,
-  stricter gate in front of this one, and it is **permanent**: Extended Quota
-  Mode is open only to organizations with 250k monthly active users, so it will
-  not be granted (CF-09 was re-scoped on 2026-11-08; `docs/public-path.md`).
-  Growth past five accounts comes through sign-ins that are not Spotify, and
-  this gate is what bounds those.
+  For Spotify sign-ins, the Spotify app's User Management list is a second,
+  stricter gate in front of this one. Since Spotify's platform change of
+  2026-12-08 (terms apply to existing apps from 2027-01-07) the app is on the
+  **Personal** tier: the owner plus up to five others. The **Business** tier
+  no longer needs 250k MAU, but needs a registered business, business
+  verification (KYB) and Spotify's approval, and is **not being pursued**
+  (dated note at the top of `docs/public-path.md`; CF-09 was re-scoped on
+  2026-11-08). Growth past the Spotify allowance comes through sign-ins that
+  are not Spotify, and this gate is what bounds those.
   **A Spotify signup redeems only a Spotify invite** (`invite_codes.spotify`,
   migration 0030, CF-B33), minted after the operator adds the person to the
   dashboard allowlist; an ordinary code admits email and Apple signups, and a
@@ -132,8 +135,9 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   `invite_invalid`, and a blank one still passes `/login` for returning users.
 
 - **Spotify stays at five accounts, and nobody else reaches Spotify (CF-32,
-  `docs/public-path.md` §7).** `SPOTIFY_MAX_USERS` (default 5; `0` means no new
-  Spotify accounts, not "unlimited") is checked in `db.UpsertUserWithAdmission`
+  `docs/public-path.md` §7).** `SPOTIFY_MAX_USERS` (default 5, counting the
+  operator's own account; the Personal tier allows the owner plus five, so 6
+  would be the ceiling; `0` means no new Spotify accounts, not "unlimited") is checked in `db.UpsertUserWithAdmission`
   on the signup branch only, **before** `redeemInviteTx`, so a refused signup
   spends no code and a returning Spotify user is never refused, even after the
   cap is lowered beneath them. A disconnected account keeps its
@@ -694,6 +698,37 @@ sub-second backoff (that turns a soft limit into a ban). Exponential
 backoff with jitter only when there is no usable `Retry-After`; 5xx exp
 backoff capped at 3 retries; never retry other 4xx.
 
+**Spotify's 429 is two answers, and only one is retried** (design §8.2).
+Spotify's Personal tier (platform change 2026-12-08, applying to this app from
+**2027-01-07**) has short-burst rate limits *and* an account-level quota shared
+across the owner's Personal apps, in endpoint buckets with unpublished numbers;
+catalog fetches by ID cost one unit per item. A 429 whose body has
+`"reason": "QUOTA_EXCEEDED"` is the quota: `spotify.Client` returns
+`spotify.ErrQuotaExceeded` at once, no retry, no sleep, and then refuses every
+Spotify call **without sending it** until `Retry-After` (honoured as given,
+not clamped — nothing sleeps on it) or `spotify.DefaultQuotaBackoff` (1h)
+passes. Retrying a used-up quota only spends more of it. A 429 without a
+reason is an ordinary rate limit and keeps the policy above. Callers degrade
+rather than fail: `GET /me/artists/search` answers 503 with `Retry-After`,
+and `RefreshAffinityWorker` returns `river.JobSnooze` until the window passes
+— a snooze, because three failed attempts inside one quota window would
+discard a refresh that can succeed later. `affinity.Service.Compute` leaves a
+fresh stored profile untouched when **every** hydration failure was the quota,
+because the partial-hydration rule is for sources broken for this user, not
+for an allowance that ran out mid-refresh. `fetchPlaylistItemsBounded`
+reports the quota for the same reason, where it swallows other per-playlist
+errors.
+
+**Spotify concurrency is capped once, in the client.** `spotify.Client`
+carries a process-wide semaphore (`SPOTIFY_MAX_CONCURRENCY`, default 4),
+taken around each `doGETRetry` attempt (never across a backoff or
+`Retry-After` sleep) and around search and `GET /me`; waiting for it respects
+ctx. It is in the client because no caller can see the others: one
+`HydrateSources` is ~13 requests in flight and river runs five jobs, so the
+nightly refresh burst ~60. Both limits depend on there being **one**
+`spotify.Client` per process, which `main.go` builds and shares; a second
+instance would carry its own semaphore and its own memory of the quota.
+
 **"Usable" means both RFC 9110 §10.2.3 forms**, and the second one is easy
 to lose: `Retry-After` is *either* delta-seconds *or* an HTTP-date, and every
 client here read only the integer until CF-B2. A date parsed to zero, which
@@ -1136,7 +1171,7 @@ Phase 2 fallback: `PHASE2_FALLBACKS_ENABLED`, `PHASE2_MIN_SCORE`, `PHASE2_FALLBA
 
 Phase 3: `SNAPSHOT_STALE_AFTER_HOURS`, `CONCERT_CACHE_TTL_HOURS`, `RATE_CAP_TM_PER_USER_DAILY`, `RATE_CAP_SONGKICK_PER_USER_DAILY`, `RATE_CAP_TM_ACCOUNT_DAILY`, `RATE_CAP_SONGKICK_ACCOUNT_DAILY`,
 `DISCOVER_SEED_CITIES` (`Name:lat,lng;...`; unset uses the built-in list,
-`none` disables the seed), `DAILY_SEED_HOUR_UTC`, `DIGEST_WEEKDAY` (default `thu`; the digest is weekly), `INVITE_REQUIRED` (**defaults to true** — the one flag here whose default is on; see the admission constraint above), `SPOTIFY_MAX_USERS` (default 5, the Development Mode allowlist; refuses new Spotify signups only), `EMAIL_DELIVERY_MODE` (`log`/`smtp`), `SMTP_HOST`/`PORT`/`USERNAME`/`PASSWORD`/`FROM`, `SITE_BASE_URL`, `CONTACT_EMAIL` (**required, no default** — it is the
+`none` disables the seed), `DAILY_SEED_HOUR_UTC`, `DIGEST_WEEKDAY` (default `thu`; the digest is weekly), `INVITE_REQUIRED` (**defaults to true** — the one flag here whose default is on; see the admission constraint above), `SPOTIFY_MAX_USERS` (default 5, counting the owner; Spotify's Personal tier allows the owner plus five; refuses new Spotify signups only), `SPOTIFY_MAX_CONCURRENCY` (default 4; in-flight Spotify requests process-wide), `EMAIL_DELIVERY_MODE` (`log`/`smtp`), `SMTP_HOST`/`PORT`/`USERNAME`/`PASSWORD`/`FROM`, `SITE_BASE_URL`, `CONTACT_EMAIL` (**required, no default** — it is the
 operator contact on `/privacy` and `/terms` and the address in the
 MusicBrainz/Nominatim User-Agent; it used to fall back to a maintainer's
 personal address, which an unset variable then published as a public
@@ -1164,7 +1199,7 @@ empty config and fails on `DATABASE_URL`.
 When proposing or implementing work, check which phase it belongs to before expanding scope:
 
 - **Phase 1 (MVP):** PKCE auth, full affinity from all 6 signals, TM only (BIT was in scope at the time and has since been removed), semaphore fan-out, dedup, month-grouped list view, **hardcoded location**, Docker Compose. No multi-user, no fallbacks, no filters, no background sync.
-- **Phase 2:** Small-artist fallback (Songkick + JSON-LD extraction via Brave Search), location picker, filters, river background jobs, late-result polling. (The Extended Quota Mode application once planned here is closed to us — Spotify requires 250k MAU — so Spotify sign-in stays at five accounts; see `docs/public-path.md` §7.)
+- **Phase 2:** Small-artist fallback (Songkick + JSON-LD extraction via Brave Search), location picker, filters, river background jobs, late-result polling. (The Extended Quota Mode application once planned here is gone: since 2026-12-08 the app is on Spotify's Personal tier, owner plus five, and the Business tier needs a registered business, KYB and Spotify's approval, which is not being pursued; see `docs/public-path.md`.)
 - **Phase 3 (history; production has since moved to the shared box, see Deployment):** AWS single-instance deployment (EC2 t4g.small + Neon Postgres, Caddy TLS, SPA embedded in Go binary, `.env` on the instance, GitHub Actions → SSM `docker compose up -d`), per-user rate accounting, email notifications (re-auth for `user-read-email`) via SES SMTP, privacy policy + ToS pages, Terraform in `/infra`. The database was RDS db.t4g.micro until it became the largest line on the bill (~$14/mo); Neon's free plan replaced it, with nightly `pg_dump` to S3 (`scripts/backup-db.sh`) standing in for the 7-day RDS retention that was given up. Full ECS Fargate + CloudFront/S3 + Secrets Manager is deferred (see design §11.3 for triggers).
 
 If a request would pull Phase 2/3 work into Phase 1, flag it rather than silently expanding.

@@ -18,7 +18,8 @@ import (
 )
 
 // fakeSpotify answers the two Spotify requests a callback makes: the token
-// exchange and GET /me. meStatus 403 is Development Mode's refusal.
+// exchange and GET /me. meStatus 403 is Spotify's refusal of an account that
+// is not on the app's User Management list (Personal tier: owner + 5).
 type fakeSpotify struct {
 	meStatus int
 	meID     string
@@ -269,7 +270,7 @@ func TestCallbackRefusalsRedirectBothClients(t *testing.T) {
 			}
 			return f, f.signIn(t, q), LoginErrorSpotifyFull, db.NormalizeInviteCode(code)
 		}},
-		{"development mode", func(t *testing.T, app bool) (*refusalFixture, *httptest.ResponseRecorder, string, string) {
+		{"not on spotify user list", func(t *testing.T, app bool) (*refusalFixture, *httptest.ResponseRecorder, string, string) {
 			f := newRefusalFixture(t, &fakeSpotify{meStatus: http.StatusForbidden}, true, 5)
 			code := f.invite(t, true)
 			q := "invite=" + url.QueryEscape(code)
