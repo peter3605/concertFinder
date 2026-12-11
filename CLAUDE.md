@@ -712,7 +712,16 @@ reason is an ordinary rate limit and keeps the policy above. Callers degrade
 rather than fail: `GET /me/artists/search` answers 503 with `Retry-After`,
 and `RefreshAffinityWorker` returns `river.JobSnooze` until the window passes
 — a snooze, because three failed attempts inside one quota window would
-discard a refresh that can succeed later. `affinity.Service.Compute` leaves a
+discard a refresh that can succeed later. `ScanConcertsWorker` does the same
+when the profile has to be computed (CF-B36): it snoozes, **picks or not**,
+rather than scanning picks only as a revoked connection does — a picks-only
+snapshot would replace the feed the user has and drop every profile artist
+for the window — and `db.MarkSnapshotQuotaWait` puts a `retry_after` on the
+snapshot without touching its concerts (or writes an empty `complete = false`
+one if there is none). That half is not cosmetic: the snoozed job sits in
+`scheduled`, which the scan's uniqueness covers, so without it the read path
+answers `refreshing: true` for an hour that the client's bounded poll gives
+up on, and a manual refresh dedupes into a sleeping job. `affinity.Service.Compute` leaves a
 fresh stored profile untouched when **every** hydration failure was the quota,
 because the partial-hydration rule is for sources broken for this user, not
 for an allowance that ran out mid-refresh. `fetchPlaylistItemsBounded`

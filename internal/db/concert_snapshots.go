@@ -26,8 +26,9 @@ type ConcertSnapshot struct {
 	// halfway" are otherwise indistinguishable.
 	Complete bool
 	// RetryAfter is set when the scan was cut short by something that time
-	// alone fixes — currently only per-user daily quota exhaustion, which
-	// clears when the rate ledger's UTC day rolls over. The read path
+	// alone fixes: per-user daily quota exhaustion, which clears when the
+	// rate ledger's UTC day rolls over, or Spotify's app quota, which clears
+	// when the client's window does (MarkSnapshotQuotaWait). The read path
 	// refuses to enqueue another scan before this instant; re-running
 	// earlier is guaranteed to hit the same wall. Nil means "retry freely".
 	RetryAfter *time.Time
@@ -81,6 +82,35 @@ ON CONFLICT (user_id, location_key) DO UPDATE SET
   updated_at  = now()
 `
 	_, err := pool.Exec(ctx, q, s.UserID, s.LocationKey, s.DedupKeys, s.ComputedAt, s.Complete, s.RetryAfter, nullableJSON(s.ArtistRefs), s.GenreHorizon)
+	return err
+}
+
+// MarkSnapshotQuotaWait records that a scan for (user, location) is waiting
+// on Spotify's quota until `until`, without touching what the snapshot holds
+// (CF-B36).
+//
+// An existing snapshot keeps its concerts, its computed_at and its complete
+// flag: only retry_after moves, and only later, never earlier, so a
+// Ticketmaster wait that already runs to midnight is not shortened. The feed
+// the user already had stays on screen through the wait. With no snapshot at
+// all, an empty one is written with complete = false, so the read path has
+// something to report the wait on instead of answering "refreshing" for the
+// whole window.
+//
+// What this buys is on the read path: a retry_after in the future makes the
+// SWR handler report refreshing: false with the instant, instead of a
+// refreshing: true that the client's bounded poll gives up on, and makes a
+// manual refresh a 429 instead of a click that dedupes into a job that is
+// sleeping.
+func MarkSnapshotQuotaWait(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, locationKey string, until time.Time) error {
+	const q = `
+INSERT INTO user_concert_snapshots (user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, updated_at)
+VALUES ($1, $2, '{}', now(), false, $3, '{}'::jsonb, now())
+ON CONFLICT (user_id, location_key) DO UPDATE SET
+  retry_after = GREATEST(user_concert_snapshots.retry_after, EXCLUDED.retry_after),
+  updated_at  = now()
+`
+	_, err := pool.Exec(ctx, q, userID, locationKey, until)
 	return err
 }
 

@@ -165,6 +165,9 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 	}
 	genres := genreTargets(genrePicks)
 	targets, err := w.targetsFor(ctx, user, len(genres) > 0)
+	if errors.Is(err, spotify.ErrQuotaExceeded) {
+		return w.waitForSpotifyQuota(ctx, user, job.Args)
+	}
 	if err != nil {
 		return err
 	}
@@ -293,6 +296,46 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 		return searchErr
 	}
 	return nil
+}
+
+// waitForSpotifyQuota is what a scan does when the user's affinity profile
+// has to be computed and Spotify's app quota is used up (CF-B36).
+//
+// It snoozes rather than fails. Failing spent one of ScanMaxAttempts per
+// refusal on river's 1min/5min backoff, all three inside a quota window that
+// defaults to an hour, so the scan was discarded with nothing written. A
+// snooze waits as long as the client will and is not an attempt.
+//
+// It snoozes even when the user has picks, rather than scanning the picks
+// alone the way a revoked connection does. A disconnect is permanent and a
+// picks-only feed is the whole feed from then on; this is an hour, and a
+// picks-only snapshot written now would replace the feed the user already
+// has, dropping every profile artist from it until the quota lifts, and spend
+// Ticketmaster quota on picks the full scan then searches again.
+//
+// The snapshot keeps its concerts and gets a retry_after at the snooze's end
+// (db.MarkSnapshotQuotaWait). The snoozed job sits in the scheduled state,
+// which ScanConcertsArgs' uniqueness covers, so without that the read path
+// would answer refreshing: true for the whole wait and the client's bounded
+// poll would give up long before it ended.
+//
+// Nothing here falls back to a profile older than its 24h TTL, which would be
+// keeping Spotify-derived data past what the terms allow, and no snapshot is
+// marked complete.
+func (w *ScanConcertsWorker) waitForSpotifyQuota(ctx context.Context, user db.User, args ScanConcertsArgs) error {
+	now := time.Now()
+	d := quotaSnooze(w.Affinity.Spotify.QuotaExhaustedUntil(), now)
+	loc := concerts.Location{Latitude: args.Latitude, Longitude: args.Longitude, RadiusMiles: args.RadiusMiles}
+	markCtx, cancel := detached(ctx, persistBudget)
+	defer cancel()
+	if err := db.MarkSnapshotQuotaWait(markCtx, w.Pool, user.ID, LocationKey(loc), now.Add(d)); err != nil {
+		// The snooze matters more than the marker: without the marker the
+		// read path over-reports refreshing, without the snooze the scan is
+		// lost. Log and snooze anyway.
+		slog.Warn("scan_concerts: recording spotify quota wait failed", "user", user.ID, "err", err)
+	}
+	slog.Info("scan_concerts snoozed: spotify quota exceeded", "user", user.ID, "location", LocationKey(loc), "snooze", d)
+	return river.JobSnooze(d)
 }
 
 // PersistScanResults writes one scan's results: each concert into the shared
@@ -517,6 +560,10 @@ func scanQuotaFor(targets []concerts.Target, genres int) int {
 //
 // hasGenres counts as having picks for that last rule: a disconnected Spotify
 // user with genre picks still has a feed to build.
+//
+// Spotify's quota (spotify.ErrQuotaExceeded) is returned as an error even
+// when there are picks: it is temporary, and Work snoozes on it; see
+// waitForSpotifyQuota.
 func (w *ScanConcertsWorker) targetsFor(ctx context.Context, user db.User, hasGenres bool) ([]concerts.Target, error) {
 	picks, err := db.ListArtistPicks(ctx, w.Pool, user.ID)
 	if err != nil {
