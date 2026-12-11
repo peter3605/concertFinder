@@ -53,6 +53,15 @@ each records a trap that recurs on any rebuild.*
 reaches the public through the manual-picks path. See `docs/public-path.md`,
 which also replaces §10.1.4's review notes and §10.2 below.*
 
+*2026-12-10: "closed" overstated it. Spotify replaced Development Mode and
+Extended Quota with a Personal and a Business tier (announced 2026-12-08,
+applying to existing apps from 2027-01-07). This app is on Personal: the owner
+plus up to five others, under an account-level quota. Business no longer
+needs 250k MAU; it needs a registered business, business verification (KYB)
+and Spotify's approval of the integration. It is not being pursued now, so
+the manual-picks path is still how the public reaches the app. The note at
+the top of `docs/public-path.md` has the detail.*
+
 *2026-11-21 (CF-37): the app now has that path -- native Sign in with Apple,
 email sign-in (universal link and 6-digit code), and the artist and genre
 picker, with onboarding for accounts that have no Spotify. The build carries
@@ -423,6 +432,11 @@ work, and the iOS-specific configuration in
 that branch ships and those variables are filled in.
 
 ### 3.2 Spotify Development Mode
+
+*2026-12-10: Development Mode is now the Personal tier (owner plus five
+others) and Extended Quota is now the Business tier (registered business,
+KYB, Spotify's approval; not being pursued). See the note in §0. The section
+below is kept as written.*
 
 The app runs in Development Mode, which caps authorized users to an allowlist
 maintained by hand in the Spotify dashboard. Commit `64bf229` added a

@@ -2,10 +2,12 @@ package spotify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
 	"sync"
+	"sync/atomic"
 )
 
 // MaxScoredArtists is the top-N cap submitted to concert search (design §4.3).
@@ -297,10 +299,16 @@ func (c *Client) HydrateSources(ctx context.Context, accessToken, spotifyUserID 
 // playlist can be deleted between the listing call and this one, and losing
 // every other playlist's contribution over it is a poor trade at a weight of
 // 0.2. The scorer already tolerates nil entries.
+//
+// A used-up quota is the exception, and is returned (with whatever items did
+// arrive). It is not about any one playlist, and swallowing it here would
+// make a profile thinned by the quota look like a complete one, which is the
+// thing affinity.Service.Compute needs to see to keep the stored profile.
 func (c *Client) fetchPlaylistItemsBounded(ctx context.Context, accessToken string, pls []Playlist, parallel int) ([][]PlaylistItem, error) {
 	if parallel < 1 {
 		parallel = 1
 	}
+	var quotaHit atomic.Bool
 	out := make([][]PlaylistItem, len(pls))
 	sem := make(chan struct{}, parallel)
 	var wg sync.WaitGroup
@@ -317,6 +325,9 @@ func (c *Client) fetchPlaylistItemsBounded(ctx context.Context, accessToken stri
 			defer func() { <-sem }()
 			items, err := c.PlaylistItems(ctx, accessToken, p.ID)
 			if err != nil {
+				if errors.Is(err, ErrQuotaExceeded) {
+					quotaHit.Store(true)
+				}
 				slog.Debug("playlist items fetch failed", "playlist", p.ID, "err", err)
 				return
 			}
@@ -324,5 +335,8 @@ func (c *Client) fetchPlaylistItemsBounded(ctx context.Context, accessToken stri
 		}()
 	}
 	wg.Wait()
+	if quotaHit.Load() {
+		return out, ErrQuotaExceeded
+	}
 	return out, nil
 }

@@ -200,7 +200,10 @@ func main() {
 	}
 	{
 		spotifyHTTP := &http.Client{Timeout: 30 * time.Second}
-		spotifyClient := spotify.NewClient(spotifyHTTP)
+		// One client for the whole process: its concurrency bound and its
+		// memory of a used-up quota only work if every Spotify caller shares
+		// it (see spotify.Client).
+		spotifyClient := spotify.NewClientWithConcurrency(spotifyHTTP, cfg.SpotifyMaxConcurrency)
 		oauthHTTP := &http.Client{Timeout: 10 * time.Second}
 		tokenSvc := &auth.TokenService{
 			Pool:       pool,

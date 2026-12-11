@@ -65,7 +65,7 @@ const GENERIC_REFUSAL = { tab: 'signin' as Tab, message: "Sign-in didn't complet
 //
 // Email leads both because it is the sign-in open to everyone. Spotify is
 // capped at a handful of accounts (SPOTIFY_MAX_USERS, plus Spotify's own
-// Development Mode allowlist), so it is offered to returning users always
+// Personal-tier limit of the app owner and five others), so it is offered to returning users always
 // and to new ones only while site-info says a place is free.
 export default function LoginPage() {
   useDocumentTitle('Log in');

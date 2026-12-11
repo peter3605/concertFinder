@@ -252,8 +252,10 @@ func (d *Deps) handleCallback(w http.ResponseWriter, r *http.Request) {
 
 	me, err := d.SpotifyClient.GetMe(r.Context(), tok.AccessToken)
 	if err != nil {
-		// Development Mode rejection is a configuration state, not a fault of
-		// the person logging in and not something a retry can clear. Say so.
+		// A refusal because the account is not on the app's User Management
+		// list (Spotify's Personal tier: the owner plus up to five others) is
+		// a configuration state, not a fault of the person logging in and not
+		// something a retry can clear. Say so.
 		// Previously this fell through to the generic branch and reached the
 		// browser as a bare 502 "spotify /me failed" — which reads as "the
 		// site is broken", when the actual fix is one entry in the Spotify
@@ -263,7 +265,7 @@ func (d *Deps) handleCallback(w http.ResponseWriter, r *http.Request) {
 		// 403 rather than 502: the request was understood and refused, and
 		// nothing upstream is unhealthy.
 		if errors.Is(err, spotify.ErrUserNotRegistered) {
-			slog.Warn("login refused: account not on the Spotify app allowlist (Development Mode)",
+			slog.Warn("login refused: account not on the Spotify app's User Management list (Personal tier: owner + 5)",
 				"remedy", "add the account under User Management at https://developer.spotify.com/dashboard")
 			// Nothing was admitted, so an invite this person brought is
 			// unspent and goes back to the page with them.
@@ -305,8 +307,8 @@ func (d *Deps) handleCallback(w http.ResponseWriter, r *http.Request) {
 		d.refuse(w, r, hs.AppChallenge != "", LoginErrorSpotifyFull, hs.InviteCode)
 		return
 	case errors.Is(err, db.ErrInviteRequired):
-		// A refusal, not a fault, and the same shape as the Development Mode
-		// branch above: the person did nothing wrong and a retry will not
+		// A refusal, not a fault, and the same shape as the not-on-the-
+		// Spotify-list branch above: the person did nothing wrong and a retry will not
 		// help, so say what would.
 		// Deliberately identifies nobody. A refused signup writes no user
 		// row, so logging the Spotify ID would retain an identifier for

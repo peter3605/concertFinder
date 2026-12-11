@@ -783,6 +783,37 @@ toward 30s, never replaced by the sub-second backoff path. Falling back to the
 short backoff when the header looks unreasonable turns a soft rate limit into
 a ban.
 
+**Spotify: a 429 is two different answers (added 2026-12-10).** Spotify's
+developer platform changed on 2026-12-08, and the new terms apply to existing
+apps from **2027-01-07**. This app is on the Personal tier, which carries two
+limits: short-burst rate limits, and an account-level **quota** shared across
+all of the owner's Personal apps, grouped into buckets of endpoints that share
+a limit, with the numbers unpublished. Catalog fetches by ID cost one quota
+unit per item. Both arrive as 429, and only the body tells them apart:
+
+- **`"reason": "QUOTA_EXCEEDED"`** means the quota is used up. No Retry-After
+  sleep clears it, and every retry spends against the same exhausted
+  allowance, so `spotify.Client` returns `spotify.ErrQuotaExceeded` at once,
+  with no retry and no sleep, and then refuses *every* Spotify call, without
+  sending it, until the window passes: the response's `Retry-After` if usable
+  (honoured as given, not clamped, since nothing sleeps on it), otherwise
+  `spotify.DefaultQuotaBackoff` (1h). Callers turn it into something calm:
+  artist search answers 503 with a `Retry-After`, and the affinity refresh
+  snoozes until the window passes (not counted as an attempt) and leaves a
+  fresh stored profile untouched rather than overwriting it with whatever got
+  through before the quota ran out.
+- **No `reason`** is an ordinary burst limit and keeps the policy above.
+
+**Spotify: one concurrency cap for the whole process.** `spotify.Client`
+holds a semaphore (`SPOTIFY_MAX_CONCURRENCY`, default 4) that every request
+passes through: each `doGETRetry` attempt, search and `GET /me`. It is held
+only while a request is in flight, never across a backoff or `Retry-After`
+sleep. It lives in the client because no caller can see the others: one
+`HydrateSources` has about 13 requests in flight, river runs five jobs at once,
+and the nightly affinity fanout lands them together, about 60 simultaneous
+requests against limits that are account-level. A bound in any one caller
+still multiplies by the number of callers.
+
 ### 8.3 Per-User Rate Accounting (Phase 3)
 
 In a multi-user deployment, a single heavy user must not exhaust Ticketmaster's 5,000-request daily quota for everyone. Per-user accounting is added in Phase 3:

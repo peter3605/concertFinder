@@ -44,6 +44,18 @@ var spotifyCallers = map[string]string{
 	"internal/http/subscribed_artists.go": "AccessTokenFor",
 }
 
+// localClientMethods are exported *spotify.Client methods that read the
+// client's own state and send nothing, so they need no token and calling one
+// is not a Spotify call. Each is checked below to reach none of the request
+// paths, so this list cannot quietly admit a method that does.
+var localClientMethods = map[string]bool{
+	"QuotaExhaustedUntil": true, // when the client will send again after QUOTA_EXCEEDED
+}
+
+// clientRequestPaths are what a method would have to reach to put a request
+// on the wire: the raw http.Client and the client's own senders.
+var clientRequestPaths = []string{"HTTP", "doGETRetry", "send", "Do"}
+
 // tokenSources are the only functions allowed to obtain a Spotify access
 // token, and the one file each may be called from.
 var tokenSources = map[string]string{
@@ -127,6 +139,24 @@ func TestOnlyTokenServiceIssuesSpotifyTokens(t *testing.T) {
 				continue
 			}
 			if id, ok := star.X.(*ast.Ident); !ok || id.Name != "Client" {
+				continue
+			}
+			if localClientMethods[fn.Name.Name] {
+				ast.Inspect(fn.Body, func(n ast.Node) bool {
+					var name string
+					switch x := n.(type) {
+					case *ast.SelectorExpr:
+						name = x.Sel.Name
+					case *ast.Ident:
+						name = x.Name
+					}
+					for _, p := range clientRequestPaths {
+						if name == p {
+							t.Errorf("%s: spotify.Client.%s is listed as local but reaches %s; it must take an accessToken like any other call", path, fn.Name.Name, p)
+						}
+					}
+					return true
+				})
 				continue
 			}
 			takesToken := false

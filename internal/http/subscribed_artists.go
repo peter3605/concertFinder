@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -164,10 +167,35 @@ func (h *SubscribedArtistsHandler) SearchArtists(w http.ResponseWriter, r *http.
 		return
 	}
 	results, err := h.Spotify.SearchArtists(r.Context(), token, query, 10)
+	if errors.Is(err, spotify.ErrQuotaExceeded) {
+		// The app's Spotify quota is used up, and it is shared across the
+		// owner's Personal-tier apps, so nothing about this request or this
+		// user caused it and a retry in a second cannot clear it. Not a 502:
+		// nothing is broken, it is busy. 503 with Retry-After says when the
+		// client will actually send requests again, so a caller that honours
+		// it does not spend its retry on a refusal we already know about.
+		writeQuotaRetryAfter(w, h.Spotify.QuotaExhaustedUntil(), time.Now())
+		http.Error(w, "Spotify search is busy right now, try again later", http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		slog.Warn("search artists: spotify error", "err", err, "user", u.ID)
 		http.Error(w, "spotify search failed", http.StatusBadGateway)
 		return
 	}
 	writeJSON(w, map[string]any{"artists": results})
+}
+
+// writeQuotaRetryAfter sets Retry-After to the whole seconds until the Spotify
+// client next sends a request. Rounded up, and at least one second: a zero
+// or truncated value would invite a retry a moment before the client is
+// willing to send, which is a guaranteed second refusal. A zero until (the
+// window lapsed between the refusal and here) still sends one second rather
+// than omitting the header.
+func writeQuotaRetryAfter(w http.ResponseWriter, until, now time.Time) {
+	secs := int64(math.Ceil(until.Sub(now).Seconds()))
+	if secs < 1 {
+		secs = 1
+	}
+	w.Header().Set("Retry-After", strconv.FormatInt(secs, 10))
 }
