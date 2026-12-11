@@ -110,9 +110,17 @@ jobs:
       # audits whichever standard library is in PATH here — pinning that a
       # minor behind the build image means the stdlib it clears is not the
       # stdlib production runs.
+      #
+      # check-latest is what makes the floating '1.27' actually float. Without
+      # it setup-go is satisfied by any 1.27.x already cached on the runner
+      # image, which can trail the newest patch release by days. On
+      # 2026-12-10 it handed this job go1.27.4, the day go1.27.5 shipped the
+      # fixes for GO-2026-7039/7049/7051/7052, and govulncheck failed on a
+      # stdlib that was already patched upstream.
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
+          check-latest: true
       - name: Go formatting
         run: |
           unformatted=$(gofmt -l ./cmd ./internal)
