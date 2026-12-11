@@ -272,6 +272,18 @@ func (d *Deps) handleCallback(w http.ResponseWriter, r *http.Request) {
 			d.refuse(w, r, hs.AppChallenge != "", LoginErrorSpotifyNotRegistered, hs.InviteCode)
 			return
 		}
+		// The app's Spotify quota is used up (CF-B35), or the client is still
+		// holding off after one and never sent the request. Nothing upstream
+		// is broken and nothing was admitted, so this is a refusal with the
+		// invite handed back unspent, not a 502. Only GetMe needs this: the
+		// token exchange above is accounts.spotify.com, outside the Web API
+		// quota.
+		if errors.Is(err, spotify.ErrQuotaExceeded) {
+			slog.Warn("login refused: Spotify app quota exceeded",
+				"retry_after", d.SpotifyClient.QuotaExhaustedUntil())
+			d.refuse(w, r, hs.AppChallenge != "", LoginErrorSpotifyBusy, hs.InviteCode)
+			return
+		}
 		slog.Error("spotify /me failed", "err", err)
 		http.Error(w, "spotify /me failed", http.StatusBadGateway)
 		return
@@ -443,6 +455,10 @@ const (
 	LoginErrorInviteNotSpotify     = "invite_not_spotify"
 	LoginErrorSpotifyFull          = "spotify_full"
 	LoginErrorSpotifyNotRegistered = "spotify_not_registered"
+	// LoginErrorSpotifyBusy: GET /me was refused for Spotify's app-wide
+	// quota (or skipped while the client is still silenced after one). It
+	// says nothing about the person and clears on its own (CF-B37).
+	LoginErrorSpotifyBusy = "spotify_busy"
 )
 
 // loginPagePath is the SPA route of the sign-in page. Relative, like

@@ -56,6 +56,14 @@ const REFUSALS: Record<string, { tab: Tab; message: string }> = {
     message:
       "Spotify only lets accounts the operator has added use this app. Your invite code hasn't been used, so you can create your account with email instead.",
   },
+  // Spotify refused the sign-in for the app's quota (CF-B37). Unlike the
+  // others it can meet a returning user, so it lands on Sign in; an invite
+  // comes back unspent either way.
+  spotify_busy: {
+    tab: 'signin',
+    message:
+      "Spotify sign-in is busy right now. Please try again later, or sign in with email instead. If you brought an invite code, it hasn't been used.",
+  },
 };
 
 const GENERIC_REFUSAL = { tab: 'signin' as Tab, message: "Sign-in didn't complete. Please try again." };

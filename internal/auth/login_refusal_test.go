@@ -19,7 +19,8 @@ import (
 
 // fakeSpotify answers the two Spotify requests a callback makes: the token
 // exchange and GET /me. meStatus 403 is Spotify's refusal of an account that
-// is not on the app's User Management list (Personal tier: owner + 5).
+// is not on the app's User Management list (Personal tier: owner + 5);
+// meStatus 429 is the app-wide quota (CF-B35) refusing it.
 type fakeSpotify struct {
 	meStatus int
 	meID     string
@@ -40,6 +41,9 @@ func (f *fakeSpotify) RoundTrip(req *http.Request) (*http.Response, error) {
 		return respond(http.StatusOK,
 			`{"access_token":"at","token_type":"Bearer","expires_in":3600,"refresh_token":"rt"}`), nil
 	case req.URL.Host == "api.spotify.com" && req.URL.Path == "/v1/me":
+		if f.meStatus == http.StatusTooManyRequests {
+			return respond(f.meStatus, `{"error":{"status":429,"reason":"QUOTA_EXCEEDED"}}`), nil
+		}
 		if f.meStatus != 0 && f.meStatus != http.StatusOK {
 			return respond(f.meStatus, `{"error":{"status":403,"message":"not registered"}}`), nil
 		}
@@ -278,6 +282,19 @@ func TestCallbackRefusalsRedirectBothClients(t *testing.T) {
 				q += "&" + ios
 			}
 			return f, f.signIn(t, q), LoginErrorSpotifyNotRegistered, db.NormalizeInviteCode(code)
+		}},
+		{"spotify quota exceeded", func(t *testing.T, app bool) (*refusalFixture, *httptest.ResponseRecorder, string, string) {
+			// CF-B37: a quota 429 on GET /me used to fall through to a bare
+			// 502. It is a refusal, and the invite comes back unspent.
+			f := newRefusalFixture(t, &fakeSpotify{meStatus: http.StatusTooManyRequests}, true, 5)
+			code := f.invite(t, true)
+			q := "invite=" + url.QueryEscape(code)
+			if app {
+				q += "&" + ios
+			}
+			rec := f.signIn(t, q)
+			assertInviteUnspent(t, f, code)
+			return f, rec, LoginErrorSpotifyBusy, db.NormalizeInviteCode(code)
 		}},
 	}
 	for _, tc := range cases {
