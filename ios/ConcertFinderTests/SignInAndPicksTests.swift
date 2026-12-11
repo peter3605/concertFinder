@@ -190,7 +190,7 @@ struct SignInAndPicksTests {
         #expect(AuthController.callbackOutcome(url) == .code("abc123"))
     }
 
-    @Test(arguments: ["spotify_not_registered", "spotify_full", "invite_required", "invite_invalid", "invite_not_spotify"])
+    @Test(arguments: ["spotify_not_registered", "spotify_full", "invite_required", "invite_invalid", "invite_not_spotify", "spotify_busy"])
     func callbackRefusalIsReadAndWorded(code: String) throws {
         let url = try #require(URL(string:
             "https://concertfinder.app/app/auth/callback?error=\(code)&invite=CF-ABCD-EFGH"))
@@ -207,6 +207,15 @@ struct SignInAndPicksTests {
             #expect(message.contains("email"))
             #expect(message.contains("Apple"))
         }
+    }
+
+    // CF-B37: the quota refusal is temporary, so it says to come back,
+    // and still offers the sign-ins that do not go through Spotify.
+    @Test func spotifyBusyRefusalSaysTryLater() {
+        let message = AuthController.refusalMessage("spotify_busy")
+        #expect(message.contains("try again later"))
+        #expect(message.contains("email"))
+        #expect(message.contains("Apple"))
     }
 
     // CF-B33: only a usable Spotify invite offers Spotify sign-up, and an

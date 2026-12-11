@@ -424,6 +424,8 @@ final class AuthController: NSObject {
             "Spotify sign-in is limited, and ConcertFinder can't take any more Spotify accounts right now. Your invite code hasn't been used, so you can create your account with email or Sign in with Apple instead."
         case "spotify_not_registered":
             "Spotify sign-in is limited to accounts the operator has added. Your invite code hasn't been used, so you can create your account with email or Sign in with Apple instead."
+        case "spotify_busy":
+            "Spotify sign-in is busy right now. Please try again later, or sign in with email or Sign in with Apple instead. If you brought an invite code, it hasn't been used."
         default:
             "Sign-in didn't complete. Please try again."
         }
