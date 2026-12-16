@@ -13,6 +13,11 @@ type Props = {
   // Hands the user to the location bar's city field. Called both when they
   // ask for it and when the browser refuses, so declining is never a dead end.
   onTypeCity: () => void;
+  // Set only before the first feed request, when nothing has been searched
+  // yet. Offers to go ahead with the default city, so a user who will not
+  // share a location and does not want to type one is not stuck in front of
+  // an empty page.
+  onUseDefault?: () => void;
 };
 
 // Shown once, before the browser's geolocation dialog, to a user who has never
@@ -25,7 +30,7 @@ type Props = {
 // that single question on a dialog the user had no reason to expect, and the
 // reflex answer to an unexplained one is no. So the reason goes first, and the
 // city field is offered beside it rather than as a consolation afterwards.
-export function LocationPrompt({ save, onLocated, onTypeCity }: Props) {
+export function LocationPrompt({ save, onLocated, onTypeCity, onUseDefault }: Props) {
   const [busy, setBusy] = useState(false);
   // Set once the browser has answered badly. `refused` also hides the button:
   // after a denial the same call returns the same error instantly, so leaving
@@ -64,8 +69,10 @@ export function LocationPrompt({ save, onLocated, onTypeCity }: Props) {
           <div className="text-sm">
             <p className="font-medium">Where should we look for shows?</p>
             <p className="mt-1 text-muted-foreground">
-              Until you tell us, this list is for a default city that is probably not yours. Your
-              browser will ask before sharing anything, and we keep a rounded coordinate and a
+              {onUseDefault
+                ? "Tell us where you are and we'll start looking. "
+                : 'Until you tell us, this list is for a default city that is probably not yours. '}
+              Your browser will ask before sharing anything, and we keep a rounded coordinate and a
               radius — never a location history.
             </p>
           </div>
@@ -79,6 +86,11 @@ export function LocationPrompt({ save, onLocated, onTypeCity }: Props) {
           <Button variant="outline" size="sm" onClick={onTypeCity}>
             Type a city instead
           </Button>
+          {onUseDefault && (
+            <Button variant="ghost" size="sm" onClick={onUseDefault}>
+              Use the default city for now
+            </Button>
+          )}
           {note && <span className="text-xs text-muted-foreground">{note}</span>}
         </div>
       </CardContent>

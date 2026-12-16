@@ -123,13 +123,21 @@ type Config struct {
 	// complete=false. Neither failure raises an error; both present as a
 	// concert list quietly holding a fraction of the shows it should.
 	//
+	// A cold scan is not the whole of a new user's first day. The default is
+	// 700: 400 for the cold scan, plus ~200 for one location change the same
+	// day (a second scan at a new location_key, warm by then, so ~1 call per
+	// artist), plus headroom. At 500 the second scan got ~100 permits, came
+	// back complete=false and set retry_after to the next UTC midnight, so
+	// the first thing a new user did after signing up — say where they live —
+	// left them with a truncated feed and refresh locked for the day.
+	//
 	// The trade-off is real and is the reason this is not simply set higher:
-	// TM's account-wide budget is 5000/day, so 500 per user is ~10
-	// concurrently active users where 250 would be ~20. What makes 500 the
-	// right side of that trade is RateCapTMAccountDaily below — exceeding the
-	// shared ceiling is now a dated retry_after rather than upstream 403s
-	// that arrive looking exactly like artists with no shows. A visible limit
-	// for ten users beats a silent half-empty feed for twenty.
+	// TM's account-wide budget is 5000/day, so 700 per user fits ~7 users
+	// spending their full cap where 500 fitted ~10. What makes that the
+	// right side of the trade is RateCapTMAccountDaily below — exceeding the
+	// shared ceiling is a dated retry_after rather than upstream 403s that
+	// arrive looking exactly like artists with no shows. Most days a user
+	// spends far less than the cap, since a warm scan is ~200.
 	RateCapTMPerUserDaily       int
 	RateCapSongkickPerUserDaily int
 	// Account-wide daily ceilings. These are the numbers the upstream
@@ -355,9 +363,10 @@ func Load() (*Config, error) {
 	c.DiscoverSeedCities, c.discoverSeedCitiesErr = parseSeedCities(os.Getenv("DISCOVER_SEED_CITIES"))
 	// Defaults sized so one full scan of a 200-artist profile fits inside a
 	// day's allowance for each source; see the field comments.
-	// 500 = MaxScoredArtists (200) x CallsPerArtistColdScan (2), rounded up
-	// for headroom. Matches what .env.example ships; see the field comment.
-	c.RateCapTMPerUserDaily = intEnv("RATE_CAP_TM_PER_USER_DAILY", 500)
+	// 700 = a cold scan, MaxScoredArtists (200) x CallsPerArtistColdScan (2)
+	// = 400, plus ~200 for one same-day location change, plus headroom.
+	// Matches what .env.example ships; see the field comment.
+	c.RateCapTMPerUserDaily = intEnv("RATE_CAP_TM_PER_USER_DAILY", 700)
 	c.RateCapSongkickPerUserDaily = intEnv("RATE_CAP_SONGKICK_PER_USER_DAILY", 100)
 	// Defaults are the documented upstream allowances, so an operator who
 	// sets nothing is bounded by the real limit rather than by nothing.

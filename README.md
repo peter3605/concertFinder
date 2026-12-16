@@ -142,11 +142,12 @@ Two upstream quotas bound how many people this can serve today, and neither is
 fixed by scaling the infrastructure:
 
 - **Ticketmaster** — an account-wide budget of 5000 calls/day against
-  `RATE_CAP_TM_PER_USER_DAILY=500` works out to roughly **10 concurrently
-  active users**. 500 is what a *cold* scan costs: 200 artists × 2 calls,
-  because TM resolution is two-stage and only the second stage is cached
-  forever. Halving it would double the user count and hand every new user a
-  half-empty first feed. The ledger models both limits — per user *and* per
+  `RATE_CAP_TM_PER_USER_DAILY=700` works out to roughly **7 users spending
+  their full cap** each day. 700 is a new user's first day: a *cold* scan at
+  200 artists × 2 calls = 400, because TM resolution is two-stage and only the
+  second stage is cached forever, plus ~200 for the second scan when they
+  change location, plus headroom. Lowering it would raise the user count and
+  hand new users a half-empty first feed. The ledger models both limits — per user *and* per
   account (`RATE_CAP_TM_ACCOUNT_DAILY`, default 5000) — so exhausting the
   shared ceiling surfaces as a dated `retry_after` rather than as upstream
   403s that look exactly like artists with no shows.

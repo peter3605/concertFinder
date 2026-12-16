@@ -24,6 +24,11 @@ export default function ConcertsPage() {
   useDocumentTitle('Concerts');
   const [filters, setFilters] = useState<FiltersState>(EMPTY_FILTERS);
   const [location, setLocation] = useState<Location | null>(null);
+  // Whether GET /me/location has answered (or failed). The feed waits for it,
+  // because it decides whether the feed may be read yet; see awaitingLocation.
+  const [locationKnown, setLocationKnown] = useState(false);
+  // The user chose "use the default city" at the first-run question.
+  const [usingDefault, setUsingDefault] = useState(false);
   // Bumped when the user saves a new location, and when they ask for a manual
   // refresh. The concerts request has no location parameter — the server reads
   // it from the user's saved row — so the URL is unchanged and only an
@@ -34,13 +39,29 @@ export default function ConcertsPage() {
   const [editLocationToken, setEditLocationToken] = useState(0);
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const { state, toggleSaved, toggleSubscribed, actionError, dismissActionError } = useConcerts(
-    filters,
-    { reloadToken: reloadVersion },
-  );
-  const refreshing = state.kind === 'loaded' && state.data.refreshing;
   const { auth } = useAuth();
   const spotify = auth.kind === 'signed_in' && hasSpotify(auth.me);
+  // A brand-new Spotify account, on the fallback city, that has not yet said
+  // where it is. The feed is not read until it does (or chooses the default
+  // city), because GET /me/concerts is what enqueues a scan: a cold scan of
+  // the fallback city reserves ~400 of the day's Ticketmaster permits for
+  // results the user then replaces, and the scan for their real city is left
+  // with too few to finish. Same rule as iOS's FeedModel.isAwaitingLocation.
+  //
+  // Narrow on purpose. first_run is set by the server only for an account
+  // that has never had a scan, so an established user who never saved a
+  // location loads as before; a failed location request leaves `location`
+  // null, which loads too. Accounts without Spotify are left out: the
+  // needs_picks answer that sends them to /welcome (which asks for a
+  // location itself) only comes back from the feed request.
+  const awaitingLocation =
+    spotify && !!location?.is_default && !!location.first_run && !usingDefault;
+  const feedEnabled = locationKnown && !awaitingLocation;
+  const { state, toggleSaved, toggleSubscribed, actionError, dismissActionError } = useConcerts(
+    filters,
+    { reloadToken: reloadVersion, enabled: feedEnabled },
+  );
+  const refreshing = state.kind === 'loaded' && state.data.refreshing;
 
   async function requestRefresh() {
     setRefreshBusy(true);
@@ -89,6 +110,7 @@ export default function ConcertsPage() {
       }
       if (cancelled) return;
       setLocation(loc);
+      setLocationKnown(true);
     })();
 
     return () => {
@@ -156,7 +178,9 @@ export default function ConcertsPage() {
           variant="outline"
           size="sm"
           onClick={requestRefresh}
-          disabled={refreshBusy || refreshing}
+          // A refresh starts a scan, which is what the location question is
+          // holding back.
+          disabled={refreshBusy || refreshing || !feedEnabled}
           title="Check for new shows now"
         >
           <RefreshCw className={refreshing ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
@@ -168,6 +192,7 @@ export default function ConcertsPage() {
           save={saveLocation}
           onLocated={onLocationSaved}
           onTypeCity={() => setEditLocationToken((v) => v + 1)}
+          onUseDefault={awaitingLocation ? () => setUsingDefault(true) : undefined}
         />
       )}
       {location && (
@@ -191,7 +216,9 @@ export default function ConcertsPage() {
           onChange={setFilters}
         />
       )}
-      {state.kind === 'loading' && <div className="text-sm text-muted-foreground">Loading…</div>}
+      {state.kind === 'loading' && !awaitingLocation && (
+        <div className="text-sm text-muted-foreground">Loading…</div>
+      )}
       {state.kind === 'error' && (
         <div className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
           Error: {state.message}

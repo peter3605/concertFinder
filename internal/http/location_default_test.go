@@ -53,3 +53,33 @@ func TestStoredLocationOmitsIsDefault(t *testing.T) {
 		t.Fatalf("a stored location must not carry is_default at all (omitempty), got %s", b)
 	}
 }
+
+// first_run holds back a feed read, so it must never reach a client except
+// beside is_default: a stored location that carried it would keep an
+// established user waiting on a question they already answered.
+func TestFirstRunIsOmittedUnlessSet(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dto  locationDTO
+		want bool
+	}{
+		{"stored", locationDTO{Latitude: 38.9, Longitude: -77.0, RadiusMiles: 50}, false},
+		{"fallback, scanned before", locationDTO{Latitude: 40.7, Longitude: -74.0, RadiusMiles: 50, IsDefault: true}, false},
+		{"fallback, new account", locationDTO{Latitude: 40.7, Longitude: -74.0, RadiusMiles: 50, IsDefault: true, FirstRun: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := json.Marshal(tc.dto)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(b, &got); err != nil {
+				t.Fatal(err)
+			}
+			v, present := got["first_run"]
+			if present != tc.want || (present && v != true) {
+				t.Fatalf("first_run: want present=%v, got %s", tc.want, b)
+			}
+		})
+	}
+}

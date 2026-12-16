@@ -118,6 +118,11 @@ export type Location = {
   // True when the server served the deployment-wide USER_LATITUDE/LONGITUDE
   // fallback because the user has no saved location. Absent once they have one.
   is_default?: boolean;
+  // Only beside is_default, and only when this account has never had a scan
+  // anywhere: a new account rather than an established one that never saved
+  // a location. The feed asks for a city before its first request on this,
+  // because that request is what starts a scan.
+  first_run?: boolean;
 };
 
 export type Facet = { value: string; count: number };

@@ -63,9 +63,15 @@ const ERROR_BACKOFF_MS = [5_000, 15_000, 30_000, 60_000];
 // Options lets a caller point the hook at a different feed endpoint (the
 // saved list serves the same response shape) and force refetches that the
 // query string can't express.
+// `enabled: false` holds the request back entirely, and the hook stays in
+// `loading`. It exists for the feed's first-run location question: reading
+// /me/concerts is what enqueues a scan, so a page that has not yet learned
+// where the user is must not read it at all. Flipping it to true starts the
+// fetch exactly as a mount would.
 type Options = {
   endpoint?: string;
   reloadToken?: number;
+  enabled?: boolean;
 };
 
 // useConcerts owns the feed fetch + polling logic. Consumers get the
@@ -74,6 +80,7 @@ type Options = {
 export function useConcerts(filters: FiltersState, opts: Options = {}) {
   const endpoint = opts.endpoint ?? '/api/me/concerts';
   const reloadToken = opts.reloadToken ?? 0;
+  const enabled = opts.enabled ?? true;
   const [state, setState] = useState<State>({ kind: 'loading' });
   // Surfaced to the user when an optimistic action is rolled back. Without
   // it a star that silently un-stars itself reads as a broken app rather
@@ -92,6 +99,7 @@ export function useConcerts(filters: FiltersState, opts: Options = {}) {
   useEffect(() => {
     const myGen = ++generation.current;
     if (pollTimer.current) clearTimeout(pollTimer.current);
+    if (!enabled) return;
     // Only the very first load has nothing to show. Every later one keeps the
     // previous response on screen and flags it stale.
     setState((prev) => (prev.kind === 'loaded' ? { ...prev, stale: true } : { kind: 'loading' }));
@@ -229,6 +237,7 @@ export function useConcerts(filters: FiltersState, opts: Options = {}) {
     // location, so the URL is identical but the results are not.
   }, [
     endpoint,
+    enabled,
     reloadToken,
     filters.genre,
     filters.venue,
