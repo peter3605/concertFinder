@@ -72,6 +72,25 @@ func TestDailyCapsCoverAColdScan(t *testing.T) {
 	}
 }
 
+// A new user's first day is a cold scan and, very often, a second scan when
+// they say where they live: a different location_key, so a different
+// snapshot. That second scan is warm (resolutions are cached by the first),
+// so it costs one events call per artist. With the default at 500 it got ~100
+// permits, came back complete=false and locked refresh until midnight UTC, so
+// the default has to cover both. Checked against the shipped default only:
+// an operator who overrides the cap lower is warned at startup about the
+// cold scan, which is the part that is never recoverable the same day.
+func TestDefaultTMCapCoversAColdScanPlusALocationChange(t *testing.T) {
+	cfg := loadDefaults(t)
+	coldScan := spotify.MaxScoredArtists * ticketmaster.CallsPerArtistColdScan
+	locationChange := spotify.MaxScoredArtists // warm: one events call per artist
+	if need := coldScan + locationChange; cfg.RateCapTMPerUserDaily < need {
+		t.Errorf("default TM daily cap %d is below a cold scan (%d) plus one location change (%d) = %d: "+
+			"the scan a new user starts by naming their city would come back incomplete",
+			cfg.RateCapTMPerUserDaily, coldScan, locationChange, need)
+	}
+}
+
 // The cache is what keeps a user's daily cost well under their cap. If it
 // expired several times a day, each expiry would cost a fresh call per
 // artist and the caps above would stop being sufficient.

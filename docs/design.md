@@ -822,7 +822,7 @@ In a multi-user deployment, a single heavy user must not exhaust Ticketmaster's 
   table, bucketed by UTC day.
 - Quota is taken out per scan as a reservation block on the context, not one
   DB round trip per call; unspent permits are handed back at the end.
-- Caps: `RATE_CAP_TM_PER_USER_DAILY` (500), `RATE_CAP_SONGKICK_PER_USER_DAILY`
+- Caps: `RATE_CAP_TM_PER_USER_DAILY` (700), `RATE_CAP_SONGKICK_PER_USER_DAILY`
   (100). 0 disables the cap for that source.
 - On user cap exceeded: degrade gracefully (serve cached results, surface a
   "refresh limited" message), do not fail entirely.
@@ -845,14 +845,18 @@ so `main.go` and `internal/config`'s test both measure against the cold cost.
 just the events query. A source that runs out returns `errRateCapped`, which
 must not be read as "no results" (§5.4).
 
-**Sizing trade-off.** Ticketmaster's account-wide budget is 5,000/day, so the
-500 per user a cold scan requires supports roughly 10 concurrently active users
-rather than 50. Halving it to 250 would double that and hand every new user a
-half-empty first feed, which is the trade the paragraph above refuses.
+**Sizing trade-off.** Ticketmaster's account-wide budget is 5,000/day. The
+per-user cap is 700: a cold scan (400), plus ~200 for one location change the
+same day (a second scan at a new location, warm, ~1 call per artist), plus
+headroom. That fits roughly 7 users spending their full cap, down from 10 at
+the earlier 500, which left the scan a new user starts by naming their city
+~100 permits and a `complete = false` feed until midnight UTC. Halving the cap
+to 250 would raise the user count and hand every new user a half-empty first
+feed, which is the trade the paragraph above refuses.
 
 **The account ceiling is a second ledger, not a bigger per-user cap** (added
-Phase 3, migration 0017). Per-user caps multiply: ten users at 500 is the whole
-allowance, and the eleventh user's scan gets upstream 403s that arrive looking
+Phase 3, migration 0017). Per-user caps multiply: seven users at 700 is nearly
+the whole allowance, and the eighth user's scan gets upstream 403s that arrive looking
 exactly like artists with no shows. `rate_ledger_account` is keyed
 `(source, day)` with no `user_id`, charged in `Reserve` after the per-user
 block and never for more than that block already allowed.
@@ -1185,7 +1189,7 @@ The single-instance architecture is a deliberate free-tier / low-ops choice, not
 | Risk | Likelihood | Mitigation |
 |---|---|---|
 | Spotify Web API changes invalidate an endpoint we depend on | Medium | Verified all endpoints against current spec; monitor changelog; concentrate API contact in `/internal/spotify` package for blast-radius containment. |
-| Ticketmaster rate limit insufficient at scale | Medium | Per-user *and* account accounting in Phase 3 (§8.3); apply for higher tier; aggressive `concert_cache` TTL. At the 500/user a cold scan costs, against a 5,000/day account budget, this binds at ~10 active users — visibly, as a dated `retry_after`. |
+| Ticketmaster rate limit insufficient at scale | Medium | Per-user *and* account accounting in Phase 3 (§8.3); apply for higher tier; aggressive `concert_cache` TTL. At 700/user (a cold scan plus a same-day location change), against a 5,000/day account budget, this binds at ~7 users spending their full cap — visibly, as a dated `retry_after`. |
 | ~~Bandsintown restricts public API for high volume~~ | **Realized** | The public API 403'd every request and the partnership request went unanswered. Source removed (§5.3). Ticketmaster is now the only primary, so a Ticketmaster outage is a total outage. |
 | A dead source is indistinguishable from an empty one | High | The Bandsintown failure ran for months because "403" and "this artist has no shows" both rendered as an empty list. Sources must surface transport failure distinctly from a negative result — the same rule that keeps `errRateCapped` out of the empty-result path (§5.4). |
 | Spotify Extended Quota Mode application is rejected or delayed | Low | Phase 1 and 2 do not require it. Begin application early in Phase 2. |
@@ -1266,7 +1270,7 @@ environments.
 |---|---|---|
 | `SNAPSHOT_STALE_AFTER_HOURS` | `6` | Staleness threshold for the SWR read (§6.0) |
 | `CONCERT_CACHE_TTL_HOURS` | `12` | Upstream response cache; bounded on both sides (§7.3) |
-| `RATE_CAP_TM_PER_USER_DAILY` | `500` | Must exceed a cold scan: 200 artists × 2 calls (§8.3) |
+| `RATE_CAP_TM_PER_USER_DAILY` | `700` | Must exceed a cold scan (200 artists × 2 calls) plus a same-day location change (§8.3) |
 | `RATE_CAP_SONGKICK_PER_USER_DAILY` | `100` | 0 disables the cap |
 | `RATE_CAP_TM_ACCOUNT_DAILY` | `5000` | Account-wide ceiling; matches Ticketmaster's per-key limit. 0 disables it |
 | `RATE_CAP_SONGKICK_ACCOUNT_DAILY` | `5000` | As above, for Songkick |

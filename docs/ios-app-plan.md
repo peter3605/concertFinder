@@ -462,8 +462,8 @@ Start the application now; it is the longest pole in this plan.
 ### 3.3 Upstream quota, against an open download button
 
 Ticketmaster's account-wide budget is 5000 calls/day. `internal/config`
-defaults `RATE_CAP_TM_PER_USER_DAILY` to 500 (≈10 concurrently active users),
-matching `.env.example`. *Amended 2026-09-02: the default was 250 (≈20) when
+defaults `RATE_CAP_TM_PER_USER_DAILY` to 700 (≈7 users spending their full
+cap), matching `.env.example`. *Amended 2026-09-02: the default was 250 (≈20) when
 this was written, which the two files disagreed about; 500 is what a cold scan
 costs and both now say so.*
 Either way, the rate ledger enforces **per-user limits only** — it does not
@@ -480,6 +480,10 @@ answer rather than a shortcut, because the remedy is identical: wait for the
 UTC day to roll over. `README.md`, `.env.example` and `internal/config` now
 agree on a single figure — 500 is what `.env.example` ships and 500 is the
 code default — instead of each quoting one and disagreeing with the others.
+
+*Amended 2026-12-16.* The default is now 700 in all three: a cold scan (400)
+plus ~200 for one same-day location change plus headroom, because at 500 the
+scan a new user starts by naming their city came back incomplete.
 
 ---
 

@@ -65,6 +65,22 @@ WHERE user_id = $1 AND location_key = $2
 	return s, true, nil
 }
 
+// HasAnyConcertSnapshot reports whether any scan has ever been recorded for
+// this user, at any location. GET /me/location uses it to tell a brand-new
+// account from an established one that simply never saved a location: both
+// are served the fallback city, but only the first should be asked where they
+// are before the feed is read, because the feed read is what enqueues a scan.
+//
+// Reliable for that purpose because PruneStaleSnapshots never touches the
+// rows of a user with no saved location. A disconnected Spotify account has
+// had its snapshots deleted and reads as new, which costs one question.
+func HasAnyConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) (bool, error) {
+	var ok bool
+	err := pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM user_concert_snapshots WHERE user_id = $1)`, userID).Scan(&ok)
+	return ok, err
+}
+
 // UpsertConcertSnapshot stores or refreshes a snapshot row. computed_at is
 // caller-supplied so the writer (the scan worker) can stamp it at the
 // moment the scan finished rather than the moment the row was written.

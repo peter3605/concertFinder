@@ -176,3 +176,21 @@ func insertSession(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, sessionID str
 	mustExec(t, pool,
 		`INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, now() + interval '14 days')`, sessionID, id)
 }
+
+// HasAnyConcertSnapshot is what tells GET /me/location a new account from an
+// established one, so it must see a snapshot at any location, not just one.
+func TestHasAnyConcertSnapshot(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	id := insertTestUser(t, pool, userOptIns{})
+
+	got, err := HasAnyConcertSnapshot(ctx, pool, id)
+	if err != nil || got {
+		t.Fatalf("new user: got %v, %v; want false", got, err)
+	}
+	insertSnapshot(t, pool, id, "40.7128,-74.0060,50")
+	got, err = HasAnyConcertSnapshot(ctx, pool, id)
+	if err != nil || !got {
+		t.Fatalf("after a scan: got %v, %v; want true", got, err)
+	}
+}

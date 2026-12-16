@@ -53,6 +53,18 @@ type locationDTO struct {
 	// coordinates on first login. It is deliberately absent (omitempty) on a
 	// stored location, so a user who has chosen a location is never re-prompted.
 	IsDefault bool `json:"is_default,omitempty"`
+	// FirstRun is set beside IsDefault when the account has never had a
+	// scan recorded anywhere: a new account, not an established one that
+	// never saved a location. The web feed uses it to ask for a city before
+	// its first GET /me/concerts, because that read enqueues a scan, and a
+	// cold scan of the fallback city reserves ~400 of the user's daily
+	// Ticketmaster permits for results the user then replaces. The scan for
+	// the real city that follows is left with too few to finish.
+	//
+	// Omitted otherwise, so an established user is never held back from
+	// their feed, and a failed lookup omits it too: loading the feed is the
+	// safe direction. Additive only; iOS keeps its own device-local rule.
+	FirstRun bool `json:"first_run,omitempty"`
 }
 
 func (h *LocationHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -67,11 +79,20 @@ func (h *LocationHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !hit {
+		scanned, err := db.HasAnyConcertSnapshot(r.Context(), h.Pool, u.ID)
+		if err != nil {
+			// Not knowing is reported as "not a first run": the client then
+			// loads the feed as it always did, rather than holding back an
+			// established user's feed behind a question.
+			slog.WarnContext(r.Context(), "location: snapshot lookup failed", "err", err)
+			scanned = true
+		}
 		writeJSON(w, locationDTO{
 			Latitude:    h.FallbackLocation.Latitude,
 			Longitude:   h.FallbackLocation.Longitude,
 			RadiusMiles: h.FallbackLocation.RadiusMiles,
 			IsDefault:   true,
+			FirstRun:    !scanned,
 		})
 		return
 	}
@@ -95,7 +116,7 @@ const coordPrecision = 2
 //
 // That is expensive rather than merely untidy. A cold scan reserves ~2
 // Ticketmaster calls per artist across 200 artists, so each spurious key costs
-// ~400 of a 500/day per-user cap; two of them exhausts the day and every
+// ~400 of a 700/day per-user cap; two of them exhausts the day and every
 // subsequent scan reports itself incomplete.
 //
 // Rounding happens here, at the point of save, rather than inside

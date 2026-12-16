@@ -29,7 +29,7 @@ func TestJitteredFixesCollapseToOneLocationKey(t *testing.T) {
 
 	if jobs.LocationKey(a) != jobs.LocationKey(b) {
 		t.Fatalf("two fixes ~10m apart must share one snapshot key, got %q and %q\n"+
-			"each distinct key costs a full cold scan (~400 of a 500/day TM cap)",
+			"each distinct key costs a full cold scan (~400 of a 700/day TM cap)",
 			jobs.LocationKey(a), jobs.LocationKey(b))
 	}
 }
