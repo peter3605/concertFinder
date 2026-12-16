@@ -266,9 +266,10 @@ export default function AdminPage() {
               <div className="grid gap-0.5">
                 <Label htmlFor="invite-spotify">Spotify invite</Label>
                 <p className="text-xs text-muted-foreground">
-                  Lets them create an account with Spotify as well as email or Apple. Add them to
-                  the Spotify dashboard&rsquo;s allowlist first, using the email their Spotify
-                  account uses.
+                  Lets them create an account with Spotify. On the web sign-up page it offers
+                  only Spotify, unless Spotify sign-ups are full or Spotify turns them away, when
+                  email and Apple come back. Add them to the Spotify dashboard&rsquo;s allowlist
+                  first, using the email their Spotify account uses.
                 </p>
               </div>
             </div>

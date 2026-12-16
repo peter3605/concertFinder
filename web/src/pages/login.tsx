@@ -125,31 +125,58 @@ export default function LoginPage() {
   // through consent ends on a refusal. Like the site-info flags this decides
   // what is shown, not who gets in; /login and the callback check the kind
   // again. With the gate off there is no code to ask about.
-  const [spotifyInvite, setSpotifyInvite] = useState(false);
+  //
+  // The answer is stored with the code it was for, and read only while that
+  // is still the code in the box, so an answer for an earlier code (a slow
+  // response, or one that lands after more typing) never applies to this one.
+  const [inviteCheck, setInviteCheck] = useState<{ code: string; spotify: boolean } | null>(null);
+  const inviteFromLink = (params.get('invite') ?? '').trim();
   useEffect(() => {
-    if (!inviteRequired || !code) {
-      setSpotifyInvite(false);
-      return;
-    }
+    if (!inviteRequired || !code) return;
     let cancelled = false;
     // Debounced: the check runs as the person types, and /api/auth's
-    // per-IP bucket is shared with the sign-in itself.
-    const timer = window.setTimeout(() => {
-      apiFetch(`/api/auth/invite?code=${encodeURIComponent(code)}`, {}, { publicEndpoint: true })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j: { usable?: boolean; spotify?: boolean } | null) => {
-          if (!cancelled) setSpotifyInvite(Boolean(j?.usable && j?.spotify));
-        })
-        .catch(() => {
-          if (!cancelled) setSpotifyInvite(false);
-        });
-    }, 300);
+    // per-IP bucket is shared with the sign-in itself. A code that came in the
+    // invite link was not typed, so it is checked at once: until the answer
+    // arrives, email and Apple are held shut below.
+    const timer = window.setTimeout(
+      () => {
+        apiFetch(`/api/auth/invite?code=${encodeURIComponent(code)}`, {}, { publicEndpoint: true })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j: { usable?: boolean; spotify?: boolean } | null) => {
+            if (!cancelled) setInviteCheck({ code, spotify: Boolean(j?.usable && j?.spotify) });
+          })
+          .catch(() => {
+            // A failed check counts as "not a Spotify invite": email and Apple
+            // come back, and the server still checks the kind at /login.
+            if (!cancelled) setInviteCheck({ code, spotify: false });
+          });
+      },
+      code === inviteFromLink ? 0 : 300,
+    );
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [inviteRequired, code]);
+  }, [inviteRequired, code, inviteFromLink]);
+  const checkingInvite = inviteRequired && Boolean(code) && inviteCheck?.code !== code;
+  const spotifyInvite = inviteRequired && Boolean(code) && inviteCheck?.code === code && inviteCheck.spotify;
   const offerSpotifySignup = spotifySignupsOpen && (!inviteRequired || spotifyInvite);
+
+  // A Spotify invite is for someone the operator has put on Spotify's
+  // allowlist, and spending it on email or Apple leaves them an account with
+  // no library behind it. So when one is entered and a Spotify place is free,
+  // Spotify is the only way offered. The exception is a refusal that tells
+  // the person to use email instead: Spotify signups full, not on the
+  // allowlist after all, or Spotify busy. Hiding email there is a dead end.
+  // The server still accepts a Spotify invite for all three; this is only
+  // what the page offers.
+  const refusalSendsToEmail =
+    errorCode === 'spotify_not_registered' || errorCode === 'spotify_busy' || errorCode === 'spotify_full';
+  const spotifyOnly = offerSpotifySignup && inviteRequired && !refusalSendsToEmail;
+  // Held shut while a code is being checked, for as long as the answer could
+  // still take them away, so a Spotify invite cannot be spent on them in the
+  // moment before they disappear.
+  const holdAlternatives = needsCode || (checkingInvite && spotifySignupsOpen && !refusalSendsToEmail);
   const signupSpotifyHref = code
     ? `/api/auth/login?invite=${encodeURIComponent(code)}`
     : '/api/auth/login';
@@ -217,23 +244,28 @@ export default function LoginPage() {
                   </p>
                 </div>
               )}
-              <AppleSlot>
-                {appleSignIn && <AppleButton href={signupAppleHref} disabled={needsCode} />}
-              </AppleSlot>
-              {/* The code rides in the email token and is spent only when
-                  the link or code is used, so an unclicked email costs
-                  nothing. */}
-              <EmailSignIn
-                invite={code}
-                label="Email"
-                submitLabel="Email me a link to create my account"
-                disabled={needsCode}
-              />
+              {!spotifyOnly && (
+                <>
+                  <AppleSlot>
+                    {appleSignIn && <AppleButton href={signupAppleHref} disabled={holdAlternatives} />}
+                  </AppleSlot>
+                  {/* The code rides in the email token and is spent only when
+                      the link or code is used, so an unclicked email costs
+                      nothing. */}
+                  <EmailSignIn
+                    invite={code}
+                    label="Email"
+                    submitLabel="Email me a link to create my account"
+                    disabled={holdAlternatives}
+                  />
+                </>
+              )}
               {offerSpotifySignup && (
                 <>
-                  <Divider />
+                  {!spotifyOnly && <Divider />}
                   <SpotifyButton
                     href={signupSpotifyHref}
+                    primary={spotifyOnly}
                     note={
                       inviteRequired
                         ? 'Your invite is a Spotify invite. We only read your library and never post, follow, or change anything.'
@@ -242,7 +274,7 @@ export default function LoginPage() {
                   />
                 </>
               )}
-              {spotifySignupsOpen && inviteRequired && !spotifyInvite && (
+              {spotifySignupsOpen && inviteRequired && !spotifyInvite && !checkingInvite && (
                 <p className="text-center text-xs text-muted-foreground">
                   Spotify sign-up needs a Spotify invite, for the few people
                   the operator has added on Spotify&apos;s side. Enter one
@@ -361,18 +393,30 @@ function Divider() {
 }
 
 // Secondary on purpose: most people cannot use it, which the note under it
-// says in so many words. On Create an account it also carries the library
-// line, because that describes what this button grants and nothing else on
-// the page does.
-function SpotifyButton({ href, note, disabled = false }: { href: string; note: string; disabled?: boolean }) {
+// says in so many words. The exception is `primary`, for a Spotify invite on
+// Create an account, where it is the only button left. On Create an account
+// it also carries the library line, because that describes what this button
+// grants and nothing else on the page does.
+function SpotifyButton({
+  href,
+  note,
+  disabled = false,
+  primary = false,
+}: {
+  href: string;
+  note: string;
+  disabled?: boolean;
+  primary?: boolean;
+}) {
+  const variant = primary ? 'default' : 'outline';
   return (
     <div className="space-y-1.5">
       {disabled ? (
-        <Button variant="outline" className="w-full" disabled>
+        <Button variant={variant} className="w-full" disabled>
           Continue with Spotify
         </Button>
       ) : (
-        <Button asChild variant="outline" className="w-full">
+        <Button asChild variant={variant} className="w-full">
           <a href={href}>Continue with Spotify</a>
         </Button>
       )}
