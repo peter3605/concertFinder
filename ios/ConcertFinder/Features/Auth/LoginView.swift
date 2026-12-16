@@ -11,6 +11,10 @@ import SwiftUI
 /// unlabelled Spotify button gets a 403 and reads it as a broken feature
 /// (§6.1). On the create tab it appears only while site-info says a place is
 /// free.
+///
+/// The exception is a confirmed Spotify invite on the create tab, which puts
+/// Spotify first (SignupOptions.Layout.spotifyFirst). An invite link
+/// (InviteLink) opens this tab with the code filled in.
 struct LoginView: View {
     @Environment(AuthController.self) private var auth
 
@@ -24,18 +28,18 @@ struct LoginView: View {
     /// offered only for one, since an ordinary invite says nothing about
     /// Spotify's allowlist. A rendering hint: the server checks the kind.
     @State private var spotifyInvite = false
+    /// From a keystroke until the server has said what kind of code it is.
+    @State private var checkingInvite = false
 
-    /// Whether the create tab offers Spotify: a place must be free and, while
-    /// codes are required, the code must be a Spotify invite.
-    private var offersSpotifySignup: Bool {
-        auth.spotifySignupsOpen && (!auth.inviteRequired || spotifyInvite)
-    }
-
-    /// Whether the create tab still needs a code before anything can start.
-    /// A rendering hint like the flags it reads: the server decides.
-    private var needsCode: Bool {
-        tab == .create && auth.inviteRequired
-            && inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var options: SignupOptions {
+        SignupOptions.resolve(
+            onCreateTab: tab == .create,
+            inviteRequired: auth.inviteRequired,
+            spotifySignupsOpen: auth.spotifySignupsOpen,
+            inviteCode: inviteCode,
+            isSpotifyInvite: spotifyInvite,
+            isCheckingInvite: checkingInvite
+        )
     }
 
     /// Only the create tab sends a code. A returning user never needs one,
@@ -64,25 +68,10 @@ struct LoginView: View {
                         inviteField
                     }
 
-                    if auth.appleSignInAvailable {
-                        AppleButton(invite: inviteToSend)
-                            .disabled(needsCode)
-                            .opacity(needsCode ? 0.4 : 1)
-                    }
-
-                    EmailStartForm(
-                        invite: inviteToSend,
-                        submitLabel: tab == .signIn ? "Email me a sign-in link" : "Email me a link to create my account"
-                    )
-                    .disabled(needsCode)
-
-                    if tab == .signIn || offersSpotifySignup {
-                        spotifySection
-                    } else if auth.spotifySignupsOpen && auth.inviteRequired {
-                        Text("Spotify sign-up needs a Spotify invite, for the few people the operator has added on Spotify's side. Enter one above to continue with Spotify.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                    if options.layout == .spotifyFirst {
+                        spotifyFirstOptions
+                    } else {
+                        standardOptions
                     }
                 }
 
@@ -105,11 +94,94 @@ struct LoginView: View {
         // person has paused on reaches the server's per-IP auth bucket.
         .task(id: inviteCode) {
             spotifyInvite = false
+            // Apple and email wait for the answer (SignupOptions): a Spotify
+            // invite moves Spotify to the top, and a tap before then would
+            // spend the invite on an account without Spotify.
+            checkingInvite = !inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             let result = await auth.isSpotifyInvite(inviteCode)
             guard !Task.isCancelled else { return }
             spotifyInvite = result
+            // Also on a failed check, which answers false: the options come
+            // back rather than staying disabled behind a request that ended.
+            checkingInvite = false
+        }
+        // An invite link fills in the code and selects the tab, and that is
+        // all: the person still chooses how to sign up. `initial` covers a
+        // cold launch, where the link was held before this screen existed.
+        .onChange(of: auth.pendingInviteCode, initial: true) { _, code in
+            guard code != nil, let code = auth.takePendingInviteCode() else { return }
+            tab = .create
+            inviteCode = code
+        }
+    }
+
+    /// The layout App Review sees, unchanged: Apple and email, then Spotify
+    /// below a divider when it is on offer.
+    @ViewBuilder
+    private var standardOptions: some View {
+        if auth.appleSignInAvailable {
+            AppleButton(invite: inviteToSend)
+                .disabled(!options.appleAndEmailEnabled)
+                .opacity(options.appleAndEmailEnabled ? 1 : 0.4)
+        }
+
+        EmailStartForm(
+            invite: inviteToSend,
+            submitLabel: tab == .signIn ? "Email me a sign-in link" : "Email me a link to create my account"
+        )
+        .disabled(!options.appleAndEmailEnabled)
+
+        if options.showsSpotify {
+            spotifySection
+        } else if options.showsSpotifyInviteHint {
+            Text("Spotify sign-up needs a Spotify invite, for the few people the operator has added on Spotify's side. Enter one above to continue with Spotify.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    /// A confirmed Spotify invite: Spotify is what this person was invited
+    /// for, so it leads. Apple and email stay on screen (guideline 4.8), with
+    /// a line saying what choosing them does to the invite.
+    @ViewBuilder
+    private var spotifyFirstOptions: some View {
+        VStack(spacing: Metrics.tight) {
+            SpotifyButton(invite: inviteToSend, prominent: true)
+                .disabled(!options.spotifyEnabled)
+            spotifyCopy
+        }
+
+        VStack(spacing: Metrics.tight) {
+            orDivider
+            Text("You can also sign up with Apple or email, but that uses this invite for an account without Spotify.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("signup-without-spotify-note")
+        }
+
+        if auth.appleSignInAvailable {
+            AppleButton(invite: inviteToSend)
+                .disabled(!options.appleAndEmailEnabled)
+                .opacity(options.appleAndEmailEnabled ? 1 : 0.4)
+        }
+
+        EmailStartForm(
+            invite: inviteToSend,
+            submitLabel: "Email me a link to create my account",
+            prominent: false
+        )
+        .disabled(!options.appleAndEmailEnabled)
+    }
+
+    private var orDivider: some View {
+        HStack {
+            VStack { Divider() }
+            Text("or").font(.caption).foregroundStyle(.secondary)
+            VStack { Divider() }
         }
     }
 
@@ -147,30 +219,32 @@ struct LoginView: View {
 
     private var spotifySection: some View {
         VStack(spacing: Metrics.tight) {
-            HStack {
-                VStack { Divider() }
-                Text("or").font(.caption).foregroundStyle(.secondary)
-                VStack { Divider() }
-            }
+            orDivider
             SpotifyButton(invite: inviteToSend)
-                .disabled(needsCode)
-            Text(tab == .signIn
-                 ? "For accounts that were invited to sign in with Spotify."
-                 : auth.inviteRequired
-                    ? "Your invite is a Spotify invite. We only read your library and never post, follow, or change anything."
-                    : "Only a few Spotify accounts can join, and only ones Spotify lets us add. We only read your library and never post, follow, or change anything.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            // The privacy position and the attribution stay with the button
-            // they describe. LaunchUITests pins both: they are what a
-            // reviewer reads about Spotify on the first screen.
-            Text("We never see your Spotify password, and your listening history is never stored.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            SpotifyAttribution()
+                .disabled(!options.spotifyEnabled)
+            spotifyCopy
         }
+    }
+
+    /// What is said about Spotify beside its button, in either layout.
+    @ViewBuilder
+    private var spotifyCopy: some View {
+        Text(tab == .signIn
+             ? "For accounts that were invited to sign in with Spotify."
+             : auth.inviteRequired
+                ? "Your invite is a Spotify invite. We only read your library and never post, follow, or change anything."
+                : "Only a few Spotify accounts can join, and only ones Spotify lets us add. We only read your library and never post, follow, or change anything.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        // The privacy position and the attribution stay with the button
+        // they describe. LaunchUITests pins both: they are what a
+        // reviewer reads about Spotify on the first screen.
+        Text("We never see your Spotify password, and your listening history is never stored.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        SpotifyAttribution()
     }
 }
 
@@ -204,6 +278,9 @@ private struct SpotifyButton: View {
     @Environment(AuthController.self) private var auth
     @State private var isSigningIn = false
     let invite: String
+    /// The filled style, for the Spotify-first layout where it is the
+    /// button this person came for. Bordered everywhere else.
+    var prominent = false
 
     var body: some View {
         Button {
@@ -219,10 +296,24 @@ private struct SpotifyButton: View {
                 Text("Continue with Spotify").frame(maxWidth: .infinity)
             }
         }
-        .buttonStyle(.bordered)
+        .modifier(SignInButtonStyle(prominent: prominent))
         .controlSize(.large)
         .disabled(isSigningIn)
         .accessibilityIdentifier("sign-in-spotify")
+    }
+}
+
+/// `.borderedProminent` or `.bordered`. A modifier because the two styles are
+/// different types, so a ternary cannot choose between them.
+private struct SignInButtonStyle: ViewModifier {
+    let prominent: Bool
+
+    func body(content: Content) -> some View {
+        if prominent {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.bordered)
+        }
     }
 }
 
@@ -234,6 +325,8 @@ private struct EmailStartForm: View {
     @State private var isSending = false
     let invite: String
     let submitLabel: String
+    /// Filled unless another button on the screen is the main one.
+    var prominent = true
 
     private var canSend: Bool {
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -258,7 +351,7 @@ private struct EmailStartForm: View {
                     Text(submitLabel).frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .modifier(SignInButtonStyle(prominent: prominent))
             .controlSize(.large)
             .disabled(!canSend)
             .accessibilityIdentifier("email-send")

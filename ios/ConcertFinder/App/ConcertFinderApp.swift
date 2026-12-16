@@ -159,6 +159,12 @@ final class AppContainer {
             Task { await auth.handleEmailLink(token: token) }
             return
         }
+        // An invite link: fill in the code on Create an account and wait.
+        // Ignored when signed in (AuthController.acceptsInviteLink).
+        if let code = InviteLink.code(from: url, expectedHost: baseURL.host()) {
+            auth.receiveInviteLink(code: code)
+            return
+        }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
         if let eventKey = components.queryItems?.first(where: { $0.name == "event_key" })?.value {
             pendingEventKey = eventKey
