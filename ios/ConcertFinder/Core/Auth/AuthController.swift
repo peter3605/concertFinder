@@ -67,6 +67,37 @@ final class AuthController: NSObject {
     /// "enter the code" step, and outlives the process (see
     /// PendingEmailSignIn) because the link arrives while the app is away.
     private(set) var pendingEmail: PendingEmailSignIn?
+    /// An invite code from a link (InviteLink), waiting for the login screen
+    /// to put it in the field. Held here rather than handed straight to the
+    /// view because the link can arrive before there is a login screen: on a
+    /// cold launch, `onOpenURL` fires while the session is still being
+    /// restored.
+    private(set) var pendingInviteCode: String?
+
+    /// Whether an invite link should be acted on in this state. Only before a
+    /// session is known or without one: a signed-in user already has an
+    /// account and has nothing to fill in, and an out-of-date build cannot
+    /// sign anyone up.
+    static func acceptsInviteLink(in state: State) -> Bool {
+        switch state {
+        case .loading, .signedOut: true
+        case .signedIn, .updateRequired: false
+        }
+    }
+
+    /// Holds a code from an invite link for the login screen. Never starts a
+    /// sign-in: the person chooses how to sign up.
+    func receiveInviteLink(code: String) {
+        guard Self.acceptsInviteLink(in: state) else { return }
+        pendingInviteCode = code
+    }
+
+    /// Hands the pending code to the login screen once, and forgets it.
+    func takePendingInviteCode() -> String? {
+        defer { pendingInviteCode = nil }
+        return pendingInviteCode
+    }
+
     /// A one-line outcome that is not an error, such as "address confirmed"
     /// after a verification link opened the app. Cleared by the view.
     var notice: String?
@@ -105,6 +136,12 @@ final class AuthController: NSObject {
     /// half-working app — and /api/site-info is the one endpoint that is
     /// guaranteed to answer either way.
     func restore() async {
+        // A link that arrived while this ran was held in case there would be
+        // a login screen to fill. If the stored session restored instead,
+        // drop it, or it would surface at the next sign-out.
+        defer {
+            if state != .signedOut { pendingInviteCode = nil }
+        }
         // One site-info fetch answers both questions, so they share a call
         // rather than each making their own on the launch path.
         let info = try? await api.siteInfo()
