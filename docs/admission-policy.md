@@ -160,7 +160,8 @@ https://concertfinder.app/login?invite=CF-ABCD-EFGH
 ### Spotify invites: letting someone sign up with Spotify (CF-B33)
 
 There are two kinds of code. An **ordinary** invite admits an email or Apple
-signup. A **Spotify invite** admits those and a Spotify signup too. A Spotify
+signup. A **Spotify invite** admits those and a Spotify signup too (though the
+web sign-up page offers it only Spotify; see below). A Spotify
 signup redeems **only** a Spotify invite, because Spotify's Development Mode
 allowlist is permanent here (`docs/public-path.md` §7) and only you can edit
 it, by hand, in Spotify's dashboard. An ordinary code says nothing about that
@@ -183,7 +184,9 @@ The runbook, in this order:
 3. **Send it**, e.g. as `https://concertfinder.app/login?invite=CF-ABCD-EFGH`.
    On the Create an account tab (web and iOS) Continue with Spotify appears
    only once a Spotify invite has been entered, and only while
-   `SPOTIFY_MAX_USERS` has a place free.
+   `SPOTIFY_MAX_USERS` has a place free. On the **web**, it is then the only
+   button: email and Apple are hidden, because a Spotify invite spent on
+   either is an account with no Spotify library behind it (see below).
 
 How it holds together:
 
@@ -204,6 +207,20 @@ How it holds together:
   with `?invite=` does not already.
 - With `INVITE_REQUIRED` off there are no codes to check, and Spotify signups
   are bounded by `SPOTIFY_MAX_USERS` and the allowlist alone, as before.
+- **The web sign-up page offers a Spotify invite only Spotify.** Once the
+  check says the code is a usable Spotify invite and site-info's
+  `spotify_signups_open` is true, the Create an account tab hides email, Apple
+  and the "or" divider and makes Continue with Spotify the primary button.
+  While a code is being checked, email and Apple are disabled, so the invite
+  cannot be spent on them in the moment before they disappear; a failed check
+  enables them again. Each answer is kept with the code it was for, so a slow
+  answer never applies to a code typed since, and a code from `?invite=` is
+  checked at once rather than after the typing debounce. Email and Apple stay
+  when Spotify signups are full, and when the page was reached with
+  `error=spotify_full`, `spotify_not_registered` or `spotify_busy`: those
+  messages send the person to email, and hiding it would be a dead end.
+  This is a page decision only. The server still accepts a Spotify invite for
+  all three sign-up methods, and iOS still offers all three.
 
 **Codes minted before migration 0030 are all ordinary.** A code already given to
 someone you *did* allowlist must be re-minted as a Spotify invite, or flipped
