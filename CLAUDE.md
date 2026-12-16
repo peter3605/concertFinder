@@ -1227,3 +1227,75 @@ the board wins.
 
 **Merging to `main` deploys concertfinder.app**, so `/lc:done` stops at a green PR with the
 story In Review. Peter merges when he wants to ship.
+
+---
+
+## Agent loop
+
+This repo can also be built by an agent loop. One orchestrator plans and decides; an implementer, a
+tester and a reviewer each do one story at a time. Agent definitions are in `.claude/agents/`, their
+procedures in `.claude/skills/`, and how to start a run is in `work/README.md`. The loop runs in its
+own worktree (`~/Repos/concertFinder-loop`, branch `loop/post-launch`). **This section applies only to
+agents in that loop**; a normal session follows the rest of this file.
+
+### Where things are
+
+| Path | What it holds | Who writes it |
+|---|---|---|
+| `docs/design.md`, `docs/public-path.md`, `docs/admission-policy.md` | The design everything is built against | Peter; the loop updates facts a story changes, never reverses a decision |
+| `docs/invariants.md` | Rules that are never traded off (CFI-1 ...) | Peter |
+| `docs/conventions.md` | Layout, style, test and git rules | Orchestrator |
+| `docs/decisions/` | One file per design decision | Orchestrator |
+| `docs/specs/` | Contracts a task is built against, where the design leaves detail open | Orchestrator |
+| `docs/checklists/` | What only Peter can do or check after merging | Orchestrator |
+| `work/PLAN.md`, `STATE.md`, `BLOCKED.md`, `stories.md` | The milestone, the run's log, questions | Orchestrator |
+| `work/tasks/CF-BNN.md` | One brief per task | Orchestrator |
+| `work/reports/CF-BNN-*.md` | Implementation, test and review reports | The agent that did the work |
+
+### Rules for every agent in the loop
+
+1. Work from the files above. Your conversation can be compacted at any time, so anything that must
+   survive goes in a file.
+2. Do the one task you were given. If the brief is wrong, unclear or needs a decision, stop and say
+   so in your report. Do not guess.
+3. The design and specs win over the code, and `docs/invariants.md` wins over everything. Report any
+   conflict you find.
+4. Write only what your role owns (see the table).
+5. Run checks only with `scripts/test.sh` (Go, site, deploy config) and `scripts/ios-test.sh`. They
+   run what CI runs, with no keys, against the loop's own database. Never `go test`, `go run` or
+   `xcodebuild test` directly, and never start the server.
+6. Never read a `.env` file, and never put a secret, token, invite code or person's address anywhere
+   it could be committed or logged. This repo is public, `work/` included.
+7. Only the orchestrator commits and pushes, and only to `loop/post-launch`. Nobody merges: merging to
+   `main` deploys concertfinder.app.
+8. No AWS, Terraform or SSH, and no changes to `~/Repos/apps-infra`; write the change in
+   `docs/checklists/apps-infra/` for Peter.
+9. Only the orchestrator touches Launch Control, and only the story it is working on.
+10. Keep reports under 40 lines, in the format your role's instructions give.
+11. If a permission check or any other guard refuses an action, stop. Do not retry it another way: not
+    with a different tool, a script or a shell command. Say what was refused in your report, and the
+    orchestrator logs it under "Needs Peter". One exception: if Docker or the database is still
+    starting, run `scripts/test.sh` once more; if it still cannot reach the database, stop and log it.
+    If the build governor refuses an Agent call or a check because the machine is at capacity, do not
+    wait, poll, retry, do the work inline or hand it to another role. Finish the current step's
+    bookkeeping, log it under "Needs Peter", update `work/STATE.md` with where to resume, and end the
+    run. Peter restarts it.
+12. Every implementer and tester report quotes the last line of its final run of each script
+    (`== all checks passed`, or the step that failed). A report that says the checks passed without
+    that line is not DONE or PASS. Never report a run you did not make.
+13. Never write a wait loop: no `while`/`until` polling, no watching an output file, no background run
+    you then wait on. Run the scripts in the foreground with a 600000 ms timeout and let them return.
+14. A task is done on a full run. Narrowed runs (`scripts/test.sh --go <package> -run <pattern>`,
+    `scripts/ios-test.sh -only-testing:...`) are for while you work.
+
+### Needs Peter
+
+Agents never decide these. Log them in `work/BLOCKED.md` and carry on with other work.
+
+- Opening the invite gate, raising any rate cap or the Spotify limit, changing affinity scoring
+- Anything in `docs/invariants.md`; reversing a decision in the design documents
+- Adding a dependency or a data source
+- Anything in AWS, SSM, apps-infra or production data; sending real email or push
+- Legal text being final; signing, TestFlight, the developer portal and App Store Connect
+- Pushing anywhere but `loop/post-launch`, merging, releasing
+- Narrowing, weakening or deleting a test, beyond what a brief lists
