@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { SOURCE_LABELS, type Act, type Event } from '@/lib/types';
+import { showStatusLabel } from '@/lib/show-status';
 import { cn } from '@/lib/utils';
 
 type Props = {
@@ -48,6 +49,11 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
   const hidden = event.acts.length - shown.length;
   const place = `${event.venue}, ${event.city}${event.state ? `, ${event.state}` : ''}`;
   const solo = event.acts[0];
+  // The label sits on the event; an act whose status differs from the event's
+  // also shows its own (a mixed bill: one canceled show in a building does not
+  // cancel another there that night). An act that matches the event shows none.
+  const eventLabel = showStatusLabel(event);
+  const canceled = event.status === 'canceled';
 
   return (
     <Card className="transition-shadow hover:shadow-md">
@@ -57,6 +63,7 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
             <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
               <span>{formatDay(event.date)}</span>
               {event.is_festival && <Badge variant="muted">Festival</Badge>}
+              <StatusLabel text={eventLabel ?? (multi ? null : showStatusLabel(solo))} status={event.status ?? solo.status} />
             </div>
             {multi ? (
               <>
@@ -115,6 +122,7 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
                   <span className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium">{a.artist.name}</span>
                     <BillingLabel billing={a.billing} />
+                    {(a.status ?? '') !== (event.status ?? '') && <StatusLabel text={showStatusLabel(a)} status={a.status} />}
                   </span>
                   <ActReason reason={a.reason} />
                   {a.artist.genres && a.artist.genres.length > 0 && (
@@ -159,20 +167,50 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
           </div>
         )}
 
-        {event.links.length > 0 && (
-          <div className="flex flex-wrap gap-2 border-t border-border/60 pt-3">
-            {event.links.map((l) => (
-              <Button key={l.url} variant="outline" size="sm" asChild>
-                <a href={l.url} target="_blank" rel="noreferrer">
-                  <Ticket className="h-3.5 w-3.5" />
-                  {SOURCE_LABELS[l.source] ?? l.source}
+        {event.links.length > 0 &&
+          (canceled ? (
+            // Nothing to buy: the link stays so the person can read what the
+            // seller says, as plain text.
+            <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-sm">
+              {event.links.map((l) => (
+                <a
+                  key={l.url}
+                  href={l.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                >
+                  {event.links.length > 1
+                    ? `${SOURCE_LABELS[l.source] ?? l.source} event page`
+                    : 'Event page'}
                 </a>
-              </Button>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2 border-t border-border/60 pt-3">
+              {event.links.map((l) => (
+                <Button key={l.url} variant="outline" size="sm" asChild>
+                  <a href={l.url} target="_blank" rel="noreferrer">
+                    <Ticket className="h-3.5 w-3.5" />
+                    {SOURCE_LABELS[l.source] ?? l.source}
+                  </a>
+                </Button>
+              ))}
+            </div>
+          ))}
       </CardContent>
     </Card>
+  );
+}
+
+// The status word as text in a badge, so it does not depend on color alone.
+// Canceled is the one that must stand out.
+function StatusLabel({ text, status }: { text: string | null; status?: string }) {
+  if (!text) return null;
+  return (
+    <Badge variant={status === 'canceled' ? 'default' : 'secondary'} className="normal-case tracking-normal">
+      {text}
+    </Badge>
   );
 }
 

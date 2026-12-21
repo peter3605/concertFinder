@@ -55,7 +55,7 @@ func TestApplyMovesLooksUpCandidatesOncePerBatch(t *testing.T) {
 
 	rows := make([]db.ConcertRow, len(news))
 	for i, c := range news {
-		rows[i], err = RowOf(c, t3)
+		rows[i], err = RowOf(c)
 		if err != nil {
 			t.Fatal(err)
 		}

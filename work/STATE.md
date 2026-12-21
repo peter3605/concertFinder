@@ -12,7 +12,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B43b, implementing
+- Current task: CF-B43c, implementing
 - Fix round: 0
 
 ## Merge pieces
@@ -31,6 +31,9 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 
 - CF-B42a: BLOCKED after 2 fix rounds, code in stash 85d4514f; holds up B42b, B42c and B44. See `BLOCKED.md`.
 - CF-B43a: passed after 2 fix rounds (920 Go tests). Four small follow-ups went into CF-B43b.
+- CF-B43b: passed after 1 fix round (922 Go tests). The orchestrator started implementer, tester and reviewer in one
+  batch by mistake, so they overlapped. Checked: the tester's final full run and the reviewer's re-read are both
+  after the last code change. One agent per step from here on.
 
 ## Decisions and plan changes
 
@@ -46,3 +49,6 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B43 split into a (server, email), b (site), c (app). Decision 0002 covers CF-B44's ledger too. Migration 0033 is now CF-B43a's.
 - For CF-B44: the `sales.*` fields are still to be confirmed in Ticketmaster's docs; the first read could not see that section.
 - CF-B43a: an extra review ran before the last fix round, so that one round covers the tester's and the reviewer's findings. Do this for big tasks from now on.
+- To fold into CF-B45 (site and server): the comment on `Event.status` in `web/src/lib/types.ts` (wording in `CF-B43b-review.md`); acts
+  rescheduled from different days each show their own day; stale comments that `TestScanCachedConcerts` uses the shared
+  database (`CLAUDE.md`, `internal/testdb/testdb.go`, four test files).

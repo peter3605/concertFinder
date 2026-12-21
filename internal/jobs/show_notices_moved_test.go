@@ -22,7 +22,7 @@ func (e *noticeEnv) stored(artist, day, status, id string, asOf time.Time) conce
 		Links: []concerts.TicketLink{{Source: concerts.SourceTicketmaster, URL: "https://tm.example/event-page"}},
 	}
 	c.DedupKey = concerts.DedupKey(c.Artist.Name, c.LocalDay(), c.Venue, c.City)
-	row, err := concerts.RowOf(c, e.now)
+	row, err := concerts.RowOf(c)
 	if err != nil {
 		e.t.Fatal(err)
 	}

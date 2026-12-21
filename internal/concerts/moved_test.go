@@ -65,7 +65,7 @@ func (e *movedEnv) store(cs ...Concert) {
 	e.t.Helper()
 	rows := make([]db.ConcertRow, len(cs))
 	for i, c := range cs {
-		row, err := RowOf(c, t3)
+		row, err := RowOf(c)
 		if err != nil {
 			e.t.Fatal(err)
 		}
@@ -252,7 +252,7 @@ func TestMovedShowMovesEachPersonsSave(t *testing.T) {
 	e.save(carol, newDay)
 
 	// Replay the move with the stored rows as they stand.
-	row, _ := RowOf(newDay, t3)
+	row, _ := RowOf(newDay)
 	ApplyMoves(e.ctx, e.pool, []db.ConcertRow{row})
 
 	a := e.saves(alice)

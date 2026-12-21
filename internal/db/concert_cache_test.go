@@ -1,9 +1,12 @@
-package db
+package db_test
 
 import (
 	"context"
 	"testing"
 	"time"
+
+	. "github.com/peterho/concertfinder/internal/db"
+	"github.com/peterho/concertfinder/internal/testdb"
 )
 
 // ScanCachedConcerts is the whole data path of the signed-out discover view,
@@ -13,7 +16,8 @@ import (
 // with a green build and nothing in a log — exactly the shape this suite
 // exists to catch.
 func TestScanCachedConcerts(t *testing.T) {
-	pool := testPool(t)
+	// Isolated: other packages' tests write cache rows to the shared database.
+	pool := testdb.Isolated(t, "../../migrations")
 	ctx := context.Background()
 
 	for _, c := range []struct {

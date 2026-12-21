@@ -97,7 +97,9 @@ sends one message covering all of them, then writes the ledger for what landed, 
 ## Site, app and email cards
 
 - A label with the word, not color alone: "Canceled", "Postponed", "Rescheduled". With `rescheduled_from`:
-  "Rescheduled from <Mar 4>". On a mixed event the label sits on the act.
+  "Rescheduled from <Mar 4>". The event's label goes on the event. An act whose own status differs from the
+  event's gets its own label, so one canceled act on a postponed or normal night is marked. The same when
+  its `rescheduled_from` differs.
 - Canceled: no ticket button; the link stays as plain text, "Event page". Postponed and rescheduled keep their buttons.
 - An unknown status value shows nothing.
 - App: adding a canceled show to the calendar is not offered.

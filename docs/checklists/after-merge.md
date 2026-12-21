@@ -66,3 +66,6 @@ In this order. If 1.1.0 is still in review, wait for it first.
   canceled shows would then vanish instead of being marked, and no notice would be sent.
 
 ## iOS 1.3.0
+
+- [ ] CF-B43: with 1.3.0 on a phone and push on, the next time a show you saved is canceled or postponed: one push, and
+  tapping it opens that show with its label.

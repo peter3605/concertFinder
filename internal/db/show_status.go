@@ -24,21 +24,21 @@ type MoveCandidate struct {
 	TMEventIDs []string
 }
 
-// MoveCandidates returns the stored, not yet replaced rows other than exceptKey
+// MoveCandidates returns the stored, not yet replaced rows
 // that share at least one Ticketmaster event ID with ids. Whether one of them
 // really is the same show on another day (same artist, every ID covered, an
 // older answer) is decided in concerts.ApplyMoves, which is where the artist
 // normalizer lives; this is only the indexed lookup.
-func MoveCandidates(ctx context.Context, pool *pgxpool.Pool, ids []string, exceptKey string) ([]MoveCandidate, error) {
+func MoveCandidates(ctx context.Context, pool *pgxpool.Pool, ids []string) ([]MoveCandidate, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
 	const q = `
 SELECT dedup_key, data, as_of, tm_event_ids
 FROM concerts
-WHERE tm_event_ids && $1::text[] AND dedup_key <> $2 AND superseded_by IS NULL
+WHERE tm_event_ids && $1::text[] AND superseded_by IS NULL
 `
-	rows, err := pool.Query(ctx, q, ids, exceptKey)
+	rows, err := pool.Query(ctx, q, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -74,6 +74,16 @@ func MoveSaves(ctx context.Context, pool *pgxpool.Pool, oldKey, newKey, oldDay s
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// The target may have been replaced itself since the caller looked: the
+	// saves go to the live row, and a target that resolves back to the old key
+	// is no move at all.
+	newKey, err = ResolveSuperseded(ctx, tx, newKey)
+	if err != nil {
+		return err
+	}
+	if newKey == oldKey {
+		return nil
+	}
 	tag, err := tx.Exec(ctx, `
 UPDATE concerts SET superseded_by = $2
 WHERE dedup_key = $1 AND superseded_by IS NULL AND (as_of IS NULL OR as_of < $3)
@@ -189,12 +199,11 @@ const NoticeWindow = 48 * time.Hour
 
 // OwedNotice is one notice a person is owed on one channel.
 type OwedNotice struct {
-	UserID    uuid.UUID
-	Channel   Channel
-	DedupKey  string
-	Kind      string // the show's current status: NoticeCanceled or NoticePostponed
-	Data      []byte // concerts.data
-	ArtistRef []byte // the person's own artist_ref of the save, may be nil
+	UserID   uuid.UUID
+	Channel  Channel
+	DedupKey string
+	Kind     string // the show's current status: NoticeCanceled or NoticePostponed
+	Data     []byte // concerts.data
 }
 
 // ListOwedShowNotices asks who is owed a notice at now: for each saved show
@@ -212,7 +221,7 @@ type OwedNotice struct {
 // channel is "" for both.
 func ListOwedShowNotices(ctx context.Context, pool *pgxpool.Pool, now time.Time, userID uuid.UUID, channel Channel) ([]OwedNotice, error) {
 	const q = `
-SELECT s.user_id, ch.channel, s.dedup_key, c.status, c.data, s.artist_ref
+SELECT s.user_id, ch.channel, s.dedup_key, c.status, c.data
 FROM user_saved_concerts s
 JOIN concerts c ON c.dedup_key = s.dedup_key
 JOIN users u ON u.id = s.user_id
@@ -241,7 +250,7 @@ ORDER BY s.user_id, ch.channel, c.event_date, s.dedup_key
 	for rows.Next() {
 		var o OwedNotice
 		var ch string
-		if err := rows.Scan(&o.UserID, &ch, &o.DedupKey, &o.Kind, &o.Data, &o.ArtistRef); err != nil {
+		if err := rows.Scan(&o.UserID, &ch, &o.DedupKey, &o.Kind, &o.Data); err != nil {
 			return nil, err
 		}
 		o.Channel = Channel(ch)

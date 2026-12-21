@@ -54,7 +54,7 @@ func TestAListingCachedBeforeStatusExistedGivesNoTimeAndNoVote(t *testing.T) {
 			t.Errorf("merged: status %q as_of %v, want canceled as of t2", got.Status, got.AsOf)
 		}
 	}
-	row, err := RowOf(c, t3)
+	row, err := RowOf(c)
 	if err != nil || !row.AsOf.IsZero() {
 		t.Errorf("row as_of = %v (%v), want none: it is stored as null", row.AsOf, err)
 	}

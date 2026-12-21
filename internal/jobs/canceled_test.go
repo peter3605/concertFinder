@@ -41,7 +41,7 @@ func (e *noticeEnv) setStatus(c concerts.Concert, status string) {
 	c.Status = status
 	c.AsOf = e.now.Add(time.Hour)
 	c.EventIDs = []string{"EV-" + c.DedupKey[:8]} // a Ticketmaster answer, not the fallback's
-	row, err := concerts.RowOf(c, e.now)
+	row, err := concerts.RowOf(c)
 	if err != nil {
 		e.t.Fatal(err)
 	}

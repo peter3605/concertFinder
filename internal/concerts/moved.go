@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -25,10 +24,8 @@ import (
 // vouches for (the fallback chain's), and one built only from listings cached
 // before this release, has no time: the row stores null, the oldest answer
 // there is, so any Ticketmaster listing may fill it and none of them looks like
-// a change (spec "Storing a scan"). The clock is not read for it; now stays in
-// the signature for callers.
-func RowOf(c Concert, now time.Time) (db.ConcertRow, error) {
-	_ = now
+// a change (spec "Storing a scan"). The clock is not read for it.
+func RowOf(c Concert) (db.ConcertRow, error) {
 	body, err := EncodeSharedRow(c)
 	if err != nil {
 		return db.ConcertRow{}, err
@@ -96,7 +93,7 @@ func ApplyMoves(ctx context.Context, pool *pgxpool.Pool, rows []db.ConcertRow) {
 	if len(ids) == 0 {
 		return
 	}
-	cands, err := db.MoveCandidates(ctx, pool, ids, "")
+	cands, err := db.MoveCandidates(ctx, pool, ids)
 	if err != nil {
 		slog.Warn("moved shows: candidate lookup failed", "err", err)
 		return

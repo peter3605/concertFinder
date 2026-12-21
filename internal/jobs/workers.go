@@ -359,9 +359,8 @@ func PersistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUI
 func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, found []concerts.Concert, complete bool, retryAfter *time.Time, genreHorizon string) error {
 	dedupKeys := make([]string, len(found))
 	rows := make([]db.ConcertRow, len(found))
-	now := time.Now()
 	for i, c := range found {
-		row, err := concerts.RowOf(c, now)
+		row, err := concerts.RowOf(c)
 		if err != nil {
 			return err
 		}

@@ -84,6 +84,13 @@ export type Act = {
   // means unknown, which is the honest answer for everything the Phase 2
   // fallback chain finds, and must not be rendered as "support".
   billing?: 'headliner' | 'support';
+  // Ticketmaster's word for the show: absent means normal. Typed as string
+  // because a value this build does not know must arrive without breaking
+  // anything; see showStatusLabel.
+  status?: string;
+  // Saved shows only: the venue day ("2006-01-02") the person first saved, when
+  // the show has moved since.
+  rescheduled_from?: string;
 };
 
 // One show, carrying every artist from the user's profile playing it. A
@@ -108,6 +115,10 @@ export type Event = {
   // Ticketmaster's own classification, not a guess from the name. Sparse:
   // absent means "not marked", not "definitely not a festival".
   is_festival?: boolean;
+  // As on Act. Present on the event only when the event's acts agree by the
+  // server's rule; otherwise each act carries its own.
+  status?: string;
+  rescheduled_from?: string;
 };
 
 export type Location = {

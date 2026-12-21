@@ -47,3 +47,10 @@ Already in `docs/checklists/after-merge.md` (one real event of each kind).
 
 ## Invariants
 - CFI-3: no API change. CFI-5: a moved save stays with its person. CFI-7 and CFI-8: unchanged.
+
+## Changes
+- Fix round 1 (from `work/reports/CF-B43b-test.md`; both are gaps in the brief):
+  - Site: an act whose status differs from the event's shows its own label (spec amended). An act that matches the event
+    shows none.
+  - `TestScanCachedConcerts` moves to `testdb.Isolated`: rows that other packages' tests write to the shared database
+    break it at random. Its assertions stay.

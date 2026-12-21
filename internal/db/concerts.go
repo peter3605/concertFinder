@@ -65,7 +65,19 @@ func UpsertConcerts(ctx context.Context, pool *pgxpool.Pool, rows []ConcertRow) 
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	changed, err := upsertListed(ctx, tx, listed)
+	// Every key of the batch, listed or not, is locked in one ordered
+	// statement: two scans that cross (each lists what the other has as
+	// fallback-only) would otherwise take the same rows in opposite orders and
+	// deadlock.
+	allKeys := make([]string, len(rows))
+	for i, r := range rows {
+		allKeys[i] = r.DedupKey
+	}
+	before, err := lockShown(ctx, tx, allKeys)
+	if err != nil {
+		return err
+	}
+	changed, err := upsertListed(ctx, tx, listed, before)
 	if err != nil {
 		return err
 	}
@@ -84,7 +96,29 @@ func UpsertConcerts(ctx context.Context, pool *pgxpool.Pool, rows []ConcertRow) 
 // shown is what a feed reads off a stored row besides its body.
 type shown struct{ status, supersededBy string }
 
-func upsertListed(ctx context.Context, tx pgx.Tx, rows []ConcertRow) (changed bool, err error) {
+// lockShown reads what a feed shows off each existing row, locking them in key
+// order.
+func lockShown(ctx context.Context, tx pgx.Tx, keys []string) (map[string]shown, error) {
+	before := map[string]shown{}
+	locked, err := tx.Query(ctx, `
+SELECT dedup_key, COALESCE(status, ''), COALESCE(superseded_by, '') FROM concerts
+WHERE dedup_key = ANY($1::text[]) ORDER BY dedup_key FOR UPDATE`, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer locked.Close()
+	for locked.Next() {
+		var k string
+		var sh shown
+		if err := locked.Scan(&k, &sh.status, &sh.supersededBy); err != nil {
+			return nil, err
+		}
+		before[k] = sh
+	}
+	return before, locked.Err()
+}
+
+func upsertListed(ctx context.Context, tx pgx.Tx, rows []ConcertRow, before map[string]shown) (changed bool, err error) {
 	if len(rows) == 0 {
 		return false, nil
 	}
@@ -107,26 +141,6 @@ func upsertListed(ctx context.Context, tx pgx.Tx, rows []ConcertRow) (changed bo
 			asOfs[i] = &t
 		}
 		ids[i] = strings.Join(r.TMEventIDs, idSep)
-	}
-	before := map[string]shown{}
-	locked, err := tx.Query(ctx, `
-SELECT dedup_key, COALESCE(status, ''), COALESCE(superseded_by, '') FROM concerts
-WHERE dedup_key = ANY($1::text[]) ORDER BY dedup_key FOR UPDATE`, keys)
-	if err != nil {
-		return false, err
-	}
-	for locked.Next() {
-		var k string
-		var sh shown
-		if err := locked.Scan(&k, &sh.status, &sh.supersededBy); err != nil {
-			locked.Close()
-			return false, err
-		}
-		before[k] = sh
-	}
-	locked.Close()
-	if err := locked.Err(); err != nil {
-		return false, err
 	}
 	// The whole row is left alone when the stored one is from a newer
 	// Ticketmaster answer: listings are cached for 12 hours per artist and
