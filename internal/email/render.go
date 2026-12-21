@@ -245,6 +245,22 @@ func reasonLine(acts []concerts.Act) string {
 	return ""
 }
 
+// statusLines is what a card says about a show that is not simply on: the
+// event's own label when it has one, else a line per act that does, so a bill
+// where one act is postponed names which (CF-B43). Empty for a normal show.
+func statusLines(e concerts.Event) []string {
+	if l := concerts.StatusLabel(e.Status); l != "" {
+		return []string{l}
+	}
+	var out []string
+	for _, a := range e.Acts {
+		if l := concerts.StatusLabel(a.Status); l != "" {
+			out = append(out, a.Artist.Name+": "+l)
+		}
+	}
+	return out
+}
+
 func stateSuffix(state string) string {
 	if state == "" {
 		return ""
@@ -266,11 +282,15 @@ type layout struct {
 	sections  []digestSection
 	more      int
 	footnote  string
+	// notices, when set, replace sections: the body is a list of changes to
+	// shows the person saved (RenderShowNotices).
+	notices []NoticeEntry
 }
 
 func (l layout) text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n%s\n\n", l.title, l.intro)
+	l.noticesText(&b)
 	for _, sec := range l.sections {
 		if sec.title != "" {
 			fmt.Fprintf(&b, "### %s ###\n\n", sec.title)
@@ -279,6 +299,9 @@ func (l layout) text() string {
 			fmt.Fprintf(&b, "== %s ==\n\n", g.label)
 			for _, e := range g.items {
 				fmt.Fprintf(&b, "%s — %s\n", actsLine(e.Acts), e.LocalDayTime().Format("Mon Jan 2"))
+				for _, st := range statusLines(e) {
+					fmt.Fprintf(&b, "  %s\n", st)
+				}
 				if e.Name != "" {
 					fmt.Fprintf(&b, "  %s\n", e.Name)
 				}
@@ -367,6 +390,7 @@ func (l layout) html() string {
 		`<div class="mu" style="font-size:15px;color:%s;padding-top:4px">%s</div></td></tr>`,
 		cText, esc(l.title), cMuted, esc(l.intro))
 
+	l.noticesHTML(&b)
 	for _, sec := range l.sections {
 		if sec.title != "" {
 			fmt.Fprintf(&b, `<tr><td class="tx" style="padding:26px 4px 0;font-size:19px;font-weight:800;color:%s">%s</td></tr>`, cText, esc(sec.title))
@@ -415,6 +439,9 @@ func (l layout) card(b *strings.Builder, e concerts.Event) {
 		cPage, cText, strings.ToUpper(day.Format("Jan")), day.Format("2"), day.Format("Mon"))
 	fmt.Fprintf(b, `<td valign="top" style="padding-left:14px">`)
 	fmt.Fprintf(b, `<div class="tx" style="font-size:17px;font-weight:700;color:%s">%s</div>`, cText, esc(actsLine(e.Acts)))
+	for _, st := range statusLines(e) {
+		fmt.Fprintf(b, `<div class="tx" style="font-size:13px;font-weight:700;color:%s;padding-top:2px">%s</div>`, cText, esc(st))
+	}
 	if e.Name != "" {
 		fmt.Fprintf(b, `<div class="mu" style="font-size:13px;color:%s;padding-top:2px">%s</div>`, cMuted, esc(e.Name))
 	}

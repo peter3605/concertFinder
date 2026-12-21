@@ -59,4 +59,10 @@ In this order. If 1.1.0 is still in review, wait for it first.
 - [ ] CF-B38: on a phone, Create an account, "No code? Ask for an invite". Good: "Request received".
   Approve it on `/admin`, open the link in the email on the phone: the app opens with the code filled in.
 
+- [ ] CF-B43: look at one real event of each kind: canceled, postponed, rescheduled. Check that search returns it at
+  all, what `dates.status.code` says, and whether a rescheduled event keeps its event ID, and
+  whether a postponed event keeps its `localDate` (without one we skip it). Ticketmaster's docs
+  don't say. Good: the card carries the label. If search leaves canceled events out, tell the next session:
+  canceled shows would then vanish instead of being marked, and no notice would be sent.
+
 ## iOS 1.3.0

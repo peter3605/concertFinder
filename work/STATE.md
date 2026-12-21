@@ -12,7 +12,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B43, spec to write
+- Current task: CF-B43b, implementing
 - Fix round: 0
 
 ## Merge pieces
@@ -30,11 +30,10 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B41: passed first time, after one BLOCKED answer (tokens in the build tree).
 
 - CF-B42a: BLOCKED after 2 fix rounds, code in stash 85d4514f; holds up B42b, B42c and B44. See `BLOCKED.md`.
+- CF-B43a: passed after 2 fix rounds (920 Go tests). Four small follow-ups went into CF-B43b.
 
 ## Decisions and plan changes
 
-- To fold into CF-B43a (server): `statsTestPool` in `internal/concerts/fallback_stats_test.go` never calls
-  `db.Migrate`, so the package can fail at random on an empty database (from CF-B40; `work/reports/CF-B42a-test.md`).
 - `origin/main` checked 2026-12-21: nothing the loop's branch lacks.
 - CF-B38 split into CF-B38a (server and site) and CF-B38b (iOS). Spec: `docs/specs/invite-requests.md`.
 - iOS baseline before the first app task: `== ios checks passed` (104 tests).
@@ -44,3 +43,6 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - In the CF-B42a stash: the two comment-only "Should fix" items in `work/reports/CF-B40-review.md`.
 - `scripts/ios-test.sh` wrote two of the shell's tokens into the git-ignored `ios/build` (found by `check-release-ready.sh`, CF-B41). Nothing reached git or `.loop`. Folder deleted; the script now scrubs its environment.
 - CF-B42 split into a (server), b (site), c (app). Decision 0001, spec `docs/specs/pick-alerts.md`.
+- CF-B43 split into a (server, email), b (site), c (app). Decision 0002 covers CF-B44's ledger too. Migration 0033 is now CF-B43a's.
+- For CF-B44: the `sales.*` fields are still to be confirmed in Ticketmaster's docs; the first read could not see that section.
+- CF-B43a: an extra review ran before the last fix round, so that one round covers the tester's and the reviewer's findings. Do this for big tasks from now on.

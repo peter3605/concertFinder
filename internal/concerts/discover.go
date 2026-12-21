@@ -78,13 +78,28 @@ const DiscoverMaxActs = 4
 // and losing one artist's cached events is not worth failing the request.
 func FromCachedTicketmaster(blobs [][]byte, notBefore time.Time) []Concert {
 	m := NewMerger()
+	// Blobs come newest first (db.ScanCachedConcerts), and the first copy of an
+	// event ID is the newest answer about it: an older one must not show a show
+	// the newer one says is canceled.
+	seen := map[string]struct{}{}
 	for _, blob := range blobs {
 		var evs []ticketmaster.Event
 		if err := json.Unmarshal(blob, &evs); err != nil {
 			continue
 		}
 		for _, e := range evs {
+			if e.ID != "" {
+				if _, ok := seen[e.ID]; ok {
+					continue
+				}
+				seen[e.ID] = struct{}{}
+			}
 			if e.Start.Before(notBefore) {
+				continue
+			}
+			// A canceled show is not "popular shows near you". The others
+			// keep their status, which the card labels (CF-B43).
+			if e.Status == StatusCanceled {
 				continue
 			}
 			// No coordinates means no way to tell whether this is the
@@ -155,6 +170,7 @@ func discoverConcerts(e ticketmaster.Event) []Concert {
 			EventName:  e.Name,
 			IsFestival: e.IsFestival,
 		}
+		applyListing(&c, e)
 		c.Billing = billingOf(names, name)
 		c.DedupKey = DedupKey(c.Artist.Name, c.LocalDay(), c.Venue, c.City)
 		out = append(out, c)

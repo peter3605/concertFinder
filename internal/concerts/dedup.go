@@ -192,9 +192,23 @@ func (m *Merger) Add(c Concert) {
 	if !ok {
 		SortLinks(c.Links)
 		copyC := c
+		copyC.EventIDs = mergeIDs(c.EventIDs, nil)
+		copyC.votes = nil
+		copyC.recordVote(c)
 		m.byKey[c.DedupKey] = &copyC
 		return
 	}
+	// Status: only Ticketmaster listings vote, and the most alive wins, so a
+	// canceled VIP package beside a live listing is not a canceled show and
+	// the answer does not depend on which listing arrived first. Copies of one
+	// event ID count once, as the newest answer Ticketmaster gave about it: an
+	// artist's listing and a genre listing are cached apart, so one scan can
+	// hold two ages of the same event (CF-B43).
+	existing.recordVote(c)
+	if c.AsOf.After(existing.AsOf) {
+		existing.AsOf = c.AsOf
+	}
+	existing.EventIDs = mergeIDs(existing.EventIDs, c.EventIDs)
 	for _, link := range c.Links {
 		if !containsURL(existing.Links, link.URL) {
 			existing.Links = append(existing.Links, link)
@@ -234,6 +248,17 @@ func (m *Merger) All() []Concert {
 		}
 		if len(c.Artist.Genres) > 0 {
 			cp.Artist.Genres = append([]string(nil), c.Artist.Genres...)
+		}
+		if len(c.EventIDs) > 0 {
+			cp.EventIDs = append([]string(nil), c.EventIDs...)
+		}
+		if len(c.votes) > 0 {
+			// The per-ID votes travel with a merged show, so merging merged
+			// shows is the same as merging the raw listings once.
+			cp.votes = make(map[string]vote, len(c.votes))
+			for id, v := range c.votes {
+				cp.votes[id] = v
+			}
 		}
 		out = append(out, cp)
 	}

@@ -69,6 +69,7 @@ func GroupEvents(cs []Concert) []Event {
 	}
 	for i := range events {
 		events[i].Name = titleWorthShowing(events[i])
+		events[i].Status, events[i].RescheduledFrom = eventStatus(events[i].Acts)
 	}
 	return events
 }
@@ -93,14 +94,33 @@ func titleWorthShowing(e Event) string {
 	return e.Name
 }
 
+// eventStatus is the status an event carries from its acts: the most alive of
+// theirs, so a canceled act does not cancel the bill, and a moved-from day only
+// when every act agrees on one.
+func eventStatus(acts []Act) (status, rescheduledFrom string) {
+	if len(acts) == 0 {
+		return "", ""
+	}
+	status, rescheduledFrom = acts[0].Status, acts[0].RescheduledFrom
+	for _, a := range acts[1:] {
+		status = MoreAlive(status, a.Status)
+		if a.RescheduledFrom != rescheduledFrom {
+			rescheduledFrom = ""
+		}
+	}
+	return status, rescheduledFrom
+}
+
 func actOf(c Concert) Act {
 	return Act{
-		Artist:     c.Artist,
-		DedupKey:   c.DedupKey,
-		Saved:      c.Saved,
-		Subscribed: c.Subscribed,
-		Reason:     c.Reason,
-		Billing:    c.Billing,
+		Status:          c.Status,
+		RescheduledFrom: c.RescheduledFrom,
+		Artist:          c.Artist,
+		DedupKey:        c.DedupKey,
+		Saved:           c.Saved,
+		Subscribed:      c.Subscribed,
+		Reason:          c.Reason,
+		Billing:         c.Billing,
 	}
 }
 

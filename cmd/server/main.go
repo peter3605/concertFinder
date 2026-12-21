@@ -565,6 +565,22 @@ func main() {
 				"bundle", cfg.APNSBundleID)
 		}
 		river.AddWorker(workers, &jobs.SendPushWorker{Pool: pool, APNs: apnsClient})
+		// Notices about a saved show that was canceled or postponed (CF-B43):
+		// an hourly sweep queues one send per person and channel that is owed
+		// something, and the send delivers it. No setting: both ride the
+		// existing alert switches.
+		sweepNotices := &jobs.SweepShowNoticesWorker{Pool: pool}
+		river.AddWorker(workers, sweepNotices)
+		noticeWorker := &jobs.SendShowNoticeWorker{
+			Pool:             pool,
+			Sender:           emailSender,
+			UnsubscribeBase:  cfg.SiteBaseURL,
+			UnsubscribeToken: unsubscribeH.Token,
+		}
+		if apnsClient != nil {
+			noticeWorker.Push = apnsClient
+		}
+		river.AddWorker(workers, noticeWorker)
 		river.AddWorker(workers, &jobs.JanitorWorker{Pool: pool})
 		// Registered whether or not Apple is configured now, so a revocation
 		// queued while it was keeps retrying (and lands once it is again)
@@ -635,6 +651,14 @@ func main() {
 				func() (river.JobArgs, *river.InsertOpts) { return jobs.JanitorArgs{}, nil },
 				&river.PeriodicJobOpts{ID: "daily_janitor", RunOnStart: false},
 			),
+			// Hourly, at a quarter past: wall clock, so a deploy does not move
+			// it (jobs.HourlyAt). Nothing in the job depends on the cadence;
+			// what is owed comes from the database.
+			river.NewPeriodicJob(
+				jobs.HourlyAt(15),
+				func() (river.JobArgs, *river.InsertOpts) { return jobs.SweepShowNoticesArgs{}, nil },
+				&river.PeriodicJobOpts{ID: "hourly_show_notices", RunOnStart: false},
+			),
 			river.NewPeriodicJob(
 				jobs.DailyAt(cfg.DailySeedHourUTC, 0),
 				func() (river.JobArgs, *river.InsertOpts) { return jobs.SeedDiscoverArgs{}, nil },
@@ -654,6 +678,7 @@ func main() {
 		fanoutScan.Client = riverClient
 		fanoutDigest.Client = riverClient
 		scanWorker.River = riverClient
+		sweepNotices.Client = riverClient
 
 		concertsH = &webhttp.ConcertsHandler{
 			Pool:               pool,

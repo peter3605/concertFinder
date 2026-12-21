@@ -16,6 +16,13 @@ is a decision; the orchestrator does not reopen it.
   used. Holding on it: CF-B42b (site), CF-B42c (app) and CF-B44 (on-sale reminders). Recommended: yes.
   Answer:
 
+- **2026-12-21, from CF-B43a: groom a story?** When a show moves to another room, or its venue is renamed, on the same
+  day, it gets a new `dedup_key` and a save stays on the old row, which still looks live. CF-B43 only follows
+  shows that change day. Assumed: left as it is today.
+
+- **2026-12-21, refused, nothing to do:** the CF-B43a tester's two shell reads of a saved tool output under
+  `~/.claude/projects` were denied by the settings. It read the same code in the repo instead.
+
 ## Blocked tasks
 
 - **CF-B42a, Alerts for picks: server.** Blocked 2026-12-21 after two fix rounds.
@@ -27,5 +34,5 @@ is a decision; the orchestrator does not reopen it.
   - **Not split:** the gap is in the rule every alert depends on, so the rest can't ship without it.
   - **Where the code is:** stash "CF-B42a blocked", `85d4514fe6b033635c31be500caf31f364b6bdfe`. Bring it back with
     `git stash apply <sha>` on a clean tree. The brief's "To resume" section says what to do next.
-  - **Migration number:** the stash holds 0033. If another task has used it by then, renumber the stashed one to
-    the next free number, or production would skip it.
+  - **Migration number:** the stash holds 0033, which CF-B43a has since used. Renumber the stashed one to the next
+    free number, or production would skip it. CF-B43a also changed `workers.go` and `search.go`: expect to merge by hand.

@@ -45,15 +45,17 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B42a | Alerts for picks: server, and what counts as already known | | blocked |
 | CF-B42b | Alerts for picks: site | CF-B42a | todo |
 | CF-B42c | Alerts for picks: app | CF-B42a | todo |
-| CF-B43 | Show when a concert is canceled, postponed or rescheduled | | todo |
-| CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43 | todo |
-| CF-B45 | Share a show | CF-B38b, CF-B43 | todo |
+| CF-B43a | Show status and notices: server and email | | done |
+| CF-B43b | Show status: site, and server cleanup | CF-B43a | in progress |
+| CF-B43c | Show status: app | CF-B43a | todo |
+| CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43a | todo |
+| CF-B45 | Share a show | CF-B38b, CF-B43a | todo |
 
 ## Phase C: the larger ones, and the release
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| CF-B46 | Add an iOS widget for the next saved show | CF-B43 | todo |
+| CF-B46 | Add an iOS widget for the next saved show | CF-B43c | todo |
 | CF-B47 | Let an account follow more than one city | | todo |
 | CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | todo |
 

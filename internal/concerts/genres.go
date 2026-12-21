@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"sort"
+	"time"
 
 	"github.com/peterho/concertfinder/internal/db"
 	"github.com/peterho/concertfinder/internal/rate"
@@ -186,11 +187,12 @@ func capGenreFeed(cs []Concert, horizon string, limit int) ([]Concert, string) {
 // for, and caching it would serve a shorter listing for the whole TTL.
 func loadOrFetchGenre(ctx context.Context, d SearchDeps, genreID string, cell Location) ([]ticketmaster.Event, string, error) {
 	key := GenreCacheKey(genreID, cell)
-	if blob, horizon, ok, err := db.GetCachedListing(ctx, d.Pool, key, d.CacheTTL); err != nil {
+	if blob, horizon, fetchedAt, ok, err := db.GetCachedListingAt(ctx, d.Pool, key, d.CacheTTL); err != nil {
 		slog.Warn("cache read failed", "key", key, "err", err)
 	} else if ok {
 		var out []ticketmaster.Event
 		if err := json.Unmarshal(blob, &out); err == nil {
+			stampAsOf(out, fetchedAt)
 			return out, horizon, nil
 		}
 	}
@@ -201,6 +203,7 @@ func loadOrFetchGenre(ctx context.Context, d SearchDeps, genreID string, cell Lo
 		return nil, "", errRateCapped
 	}
 	morePages := func() bool { return rate.Allow(ctx, rate.SourceTicketmaster) }
+	askedAt := time.Now()
 	evs, horizon, cacheable, err := d.TM.SearchGenreEvents(ctx, genreID, cell.Latitude, cell.Longitude, cell.RadiusMiles, morePages)
 	if err != nil {
 		if len(evs) == 0 {
@@ -213,6 +216,7 @@ func loadOrFetchGenre(ctx context.Context, d SearchDeps, genreID string, cell Lo
 			_ = db.SaveCachedListing(ctx, d.Pool, key, blob, horizon)
 		}
 	}
+	stampAsOf(evs, askedAt)
 	return evs, horizon, nil
 }
 
@@ -272,6 +276,7 @@ func genreConcerts(e ticketmaster.Event, g GenreTarget) []Concert {
 			EventName:  e.Name,
 			IsFestival: e.IsFestival,
 		}
+		applyListing(&c, e)
 		c.Billing = billingOf(names, a.name)
 		c.DedupKey = DedupKey(c.Artist.Name, c.LocalDay(), c.Venue, c.City)
 		out = append(out, c)

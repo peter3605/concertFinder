@@ -359,12 +359,13 @@ func PersistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUI
 func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, found []concerts.Concert, complete bool, retryAfter *time.Time, genreHorizon string) error {
 	dedupKeys := make([]string, len(found))
 	rows := make([]db.ConcertRow, len(found))
+	now := time.Now()
 	for i, c := range found {
-		body, err := concerts.EncodeSharedRow(c)
+		row, err := concerts.RowOf(c, now)
 		if err != nil {
 			return err
 		}
-		rows[i] = db.ConcertRow{DedupKey: c.DedupKey, Data: body, EventDate: c.Date}
+		rows[i] = row
 		dedupKeys[i] = c.DedupKey
 	}
 	artistRefs, err := json.Marshal(concerts.RefsOf(found))
@@ -461,7 +462,13 @@ type concertStore interface {
 type poolStore struct{ pool *pgxpool.Pool }
 
 func (s poolStore) UpsertConcerts(ctx context.Context, rows []db.ConcertRow) error {
-	return db.UpsertConcerts(ctx, s.pool, rows)
+	if err := db.UpsertConcerts(ctx, s.pool, rows); err != nil {
+		return err
+	}
+	// After the rows are in, so a show that moved days can find the row it
+	// replaced and carry its saves over (CF-B43).
+	concerts.ApplyMoves(ctx, s.pool, rows)
+	return nil
 }
 
 func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) error {
@@ -666,6 +673,11 @@ func (w *ScanConcertsWorker) enqueueNotifications(ctx context.Context, user db.U
 		if _, ok := subs[c.Artist.ID]; !ok {
 			continue
 		}
+		// A canceled show is never announced as new (CF-B43); it is not
+		// recorded as sent either, so it is announced if it comes back.
+		if c.Status == concerts.StatusCanceled {
+			continue
+		}
 		candidates = append(candidates, c.DedupKey)
 	}
 	if len(candidates) == 0 {
@@ -847,6 +859,11 @@ func (w *SendDigestWorker) Work(ctx context.Context, job *river.Job[SendDigestAr
 		if !c.Date.After(now) {
 			continue
 		}
+		// Canceled shows are not new shows (CF-B43). Left out of the
+		// candidates, not recorded as sent: one that comes back is announced.
+		if c.Status == concerts.StatusCanceled {
+			continue
+		}
 		candidateKeys = append(candidateKeys, c.DedupKey)
 		byKey[c.DedupKey] = c
 	}
@@ -886,6 +903,16 @@ func (w *SendDigestWorker) Work(ctx context.Context, job *river.Job[SendDigestAr
 	// are still unsent next week and lead that digest; the email links to the
 	// feed for them meanwhile.
 	fresh, moreEvents := email.CapDigest(fresh, email.DigestMaxEvents)
+	// Asked again just before the send: a show can be canceled between
+	// choosing it and mailing it.
+	fresh, err = dropCanceledNow(ctx, w.Pool, fresh)
+	if err != nil {
+		return err
+	}
+	if len(fresh) == 0 {
+		slog.Info("digest: nothing new", "user", user.ID)
+		return nil
+	}
 	sendKeys = sendKeys[:0]
 	for _, c := range fresh {
 		sendKeys = append(sendKeys, c.DedupKey)
@@ -968,6 +995,11 @@ func (w *SendInstantNotifyWorker) Work(ctx context.Context, job *river.Job[SendI
 	if err := applyUserArtistRefs(ctx, w.Pool, user.ID, keys, fresh); err != nil {
 		return err
 	}
+	// Not a canceled show, whatever it was when this was queued (CF-B43).
+	fresh, err = dropCanceledNow(ctx, w.Pool, fresh)
+	if err != nil {
+		return err
+	}
 	if len(fresh) == 0 {
 		return nil
 	}
@@ -1045,6 +1077,9 @@ func (w *JanitorWorker) Work(ctx context.Context, _ *river.Job[JanitorArgs]) err
 		{"expired_sessions", func(c context.Context) (int64, error) { return db.PruneExpiredSessions(c, w.Pool) }},
 		{"stale_snapshots", w.pruneStaleSnapshots},
 		{"old_digest_sent", func(c context.Context) (int64, error) { return db.PruneOldDigestSent(c, w.Pool, 180) }},
+		// Notices about saved shows (CF-B43) go once their show is no longer
+		// in concerts, which PrunePastConcerts removes a week after it happens.
+		{"show_notices", func(c context.Context) (int64, error) { return db.PruneShowNotices(c, w.Pool) }},
 		// The two resolver caches only ever grew. Their readers already
 		// ignore expired negatives, so this is about the rows, not
 		// correctness — but they accumulate one per artist and one per city
@@ -1212,6 +1247,33 @@ WHERE s.last_seen_at > now() - interval '14 days'
 		}
 	}
 	return nil
+}
+
+// dropCanceledNow removes the shows that are canceled from cs, judging by the
+// rows as loaded and by a fresh read of the database, which is what catches a
+// cancellation that landed after they were loaded. Nothing it drops is
+// recorded as sent, so a show that returns to normal is announced then
+// (CF-B43).
+func dropCanceledNow(ctx context.Context, pool *pgxpool.Pool, cs []concerts.Concert) ([]concerts.Concert, error) {
+	keys := make([]string, 0, len(cs))
+	for _, c := range cs {
+		keys = append(keys, c.DedupKey)
+	}
+	canceled, err := db.CanceledKeys(ctx, pool, keys)
+	if err != nil {
+		return nil, err
+	}
+	kept := cs[:0:0]
+	for _, c := range cs {
+		if c.Status == concerts.StatusCanceled {
+			continue
+		}
+		if _, gone := canceled[c.DedupKey]; gone {
+			continue
+		}
+		kept = append(kept, c)
+	}
+	return kept, nil
 }
 
 // applyUserArtistRefs lays this user's own artist identity over rows loaded

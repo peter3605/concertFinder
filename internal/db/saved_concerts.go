@@ -20,6 +20,16 @@ import (
 // would make an idempotent call start failing once the list filled up, which
 // the UI reads as "the star didn't stick".
 func SaveConcert(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, dedupKey string, maxSaved int) (bool, error) {
+	// A key a moved show replaced acts on the show it became (CF-B43): a stale
+	// client or an old link saves what the person would see today. The artist
+	// ref is still looked up under the key they sent, which is the one their
+	// older snapshot holds.
+	askedKey := dedupKey
+	resolved, err := ResolveSuperseded(ctx, pool, dedupKey)
+	if err != nil {
+		return false, err
+	}
+	dedupKey = resolved
 	const q = `
 WITH inserted AS (
   INSERT INTO user_saved_concerts (user_id, dedup_key, saved_at, artist_ref)
@@ -34,9 +44,9 @@ WITH inserted AS (
   -- which reads back as an act with no artist ID rather than borrowing
   -- someone else's.
   SELECT $1::uuid, $2::text, now(), (
-    SELECT s.artist_refs -> $2::text
+    SELECT COALESCE(s.artist_refs -> $2::text, s.artist_refs -> $4::text)
     FROM user_concert_snapshots s
-    WHERE s.user_id = $1 AND s.artist_refs ? $2::text
+    WHERE s.user_id = $1 AND (s.artist_refs ? $2::text OR s.artist_refs ? $4::text)
     ORDER BY s.computed_at DESC
     LIMIT 1
   )
@@ -48,7 +58,7 @@ SELECT EXISTS (SELECT 1 FROM inserted)
     OR EXISTS (SELECT 1 FROM user_saved_concerts WHERE user_id = $1 AND dedup_key = $2)
 `
 	var ok bool
-	if err := pool.QueryRow(ctx, q, userID, dedupKey, maxSaved).Scan(&ok); err != nil {
+	if err := pool.QueryRow(ctx, q, userID, dedupKey, maxSaved, askedKey).Scan(&ok); err != nil {
 		return false, err
 	}
 	return ok, nil
@@ -56,8 +66,14 @@ SELECT EXISTS (SELECT 1 FROM inserted)
 
 // UnsaveConcert removes a saved concert. Idempotent — missing rows are not an error.
 func UnsaveConcert(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, dedupKey string) error {
-	const q = `DELETE FROM user_saved_concerts WHERE user_id = $1 AND dedup_key = $2`
-	_, err := pool.Exec(ctx, q, userID, dedupKey)
+	// Both the key given and the show it became: a replaced key is unsaved
+	// as the row it points to (CF-B43).
+	resolved, err := ResolveSuperseded(ctx, pool, dedupKey)
+	if err != nil {
+		return err
+	}
+	const q = `DELETE FROM user_saved_concerts WHERE user_id = $1 AND dedup_key IN ($2, $3)`
+	_, err = pool.Exec(ctx, q, userID, dedupKey, resolved)
 	return err
 }
 
@@ -67,6 +83,9 @@ func UnsaveConcert(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, de
 type SavedConcert struct {
 	Data      []byte
 	ArtistRef []byte
+	// MovedFrom is the venue day this person first saved, when their save
+	// followed the show to a new date; "" otherwise (CF-B43).
+	MovedFrom string
 }
 
 // GetSavedConcerts returns the concerts this user has saved, ordered by event
@@ -83,7 +102,7 @@ type SavedConcert struct {
 // than 7 days past) simply don't come back; the join skips them.
 func GetSavedConcerts(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) ([]SavedConcert, error) {
 	const q = `
-SELECT c.data, s.artist_ref
+SELECT c.data, s.artist_ref, COALESCE(s.moved_from, '')
 FROM user_saved_concerts s
 JOIN concerts c ON c.dedup_key = s.dedup_key
 WHERE s.user_id = $1
@@ -97,7 +116,7 @@ ORDER BY c.event_date, c.dedup_key
 	var out []SavedConcert
 	for rows.Next() {
 		var sc SavedConcert
-		if err := rows.Scan(&sc.Data, &sc.ArtistRef); err != nil {
+		if err := rows.Scan(&sc.Data, &sc.ArtistRef, &sc.MovedFrom); err != nil {
 			return nil, err
 		}
 		out = append(out, sc)

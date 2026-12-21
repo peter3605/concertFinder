@@ -65,6 +65,8 @@ func TestGoldenFixtures(t *testing.T) {
 		{"genre-picks", goldenGenrePicks()},
 		{"genre-catalog", goldenGenreCatalog()},
 		{"site-info", goldenSiteInfo(t)},
+		// CF-B43: canceled, postponed and rescheduled shows; status is absent when normal.
+		{"show-status", goldenShowStatus()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Indented and newline-terminated so a diff on failure is
@@ -215,6 +217,36 @@ func goldenFestival() concertsResponse {
 		},
 		ComputedAt: &computed,
 		Refreshing: false,
+		Complete:   true,
+	}
+}
+
+// goldenShowStatus is what a show Ticketmaster has marked looks like: the
+// status on the event and on its act, absent on the normal one, and the day a
+// moved show was first saved for. as_of and Ticketmaster's event IDs appear
+// nowhere in a response.
+func goldenShowStatus() concertsResponse {
+	computed := time.Date(2026, 8, 23, 9, 14, 22, 0, time.UTC)
+	ev := func(key, venue, dedup, status, from string, saved bool) concerts.Event {
+		a := goldenAct("3fMbdgg4jU18AjLCKBhRSm", "Turnstile", dedup, []string{"hardcore punk"}, saved, false, "")
+		a.Status, a.RescheduledFrom = status, from
+		return concerts.Event{
+			EventKey: key, Date: time.Date(2026, 9, 12, 20, 0, 0, 0, time.UTC), Venue: venue, City: "Washington", State: "DC", Country: "US",
+			Latitude: 38.918, Longitude: -77.0243, Acts: []concerts.Act{a}, Status: status, RescheduledFrom: from,
+			Links: []concerts.TicketLink{{Source: "ticketmaster", URL: "https://www.ticketmaster.com/event/example"}},
+		}
+	}
+	return concertsResponse{
+		Location: concerts.Location{Latitude: 38.8951, Longitude: -77.0364, RadiusMiles: 50},
+		Count:    4,
+		Events: []concerts.Event{
+			ev("11111111111111111111111111111111", "9:30 Club", "aa11aa11aa11aa11aa11aa11aa11aa11", "canceled", "", true),
+			ev("22222222222222222222222222222222", "The Anthem", "bb22bb22bb22bb22bb22bb22bb22bb22", "postponed", "", true),
+			ev("33333333333333333333333333333333", "Lincoln Theatre", "cc33cc33cc33cc33cc33cc33cc33cc33", "rescheduled", "2026-08-29", true),
+			ev("44444444444444444444444444444444", "Black Cat", "dd44dd44dd44dd44dd44dd44dd44dd44", "", "", false),
+		},
+		Facets:     facetSet{Genres: []facet{{Value: "hardcore punk", Count: 4}}, Venues: []facet{}},
+		ComputedAt: &computed,
 		Complete:   true,
 	}
 }
