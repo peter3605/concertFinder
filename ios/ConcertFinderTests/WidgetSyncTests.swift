@@ -155,6 +155,7 @@ extension SessionLifecycleTests {
         let auth = Self.authController(widget: widget, api: StubURLProtocol.makeClient(tokens: StubTokenStore()))
         auth.handleSessionExpiry()
         #expect(widget.clears == 1, "before the first suspension, not in the follow-up task")
+        try await Self.waitForNoCachedProfile()
     }
 
     @MainActor @Test func accountDeletionDeletesTheFile() async throws {
@@ -180,5 +181,18 @@ extension SessionLifecycleTests {
         share.publish(events: [WidgetLogicTests.event("e1", day: "2099-06-01")], spotify: false, generation: share.generation)
         auth.handleSessionExpiry()
         #expect(store.read() == nil)
+        try await Self.waitForNoCachedProfile()
+    }
+
+    /// `handleSessionExpiry()` clears the cached profile in a task the test never
+    /// awaits; wait for it so it cannot delete a later test's profile.
+    @MainActor private static func waitForNoCachedProfile(_ limit: Duration = .seconds(20)) async throws {
+        let clock = ContinuousClock()
+        let end = clock.now + limit
+        while clock.now < end {
+            if (try? await CachedProfile.load()) == nil { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("the cached profile was never cleared")
     }
 }

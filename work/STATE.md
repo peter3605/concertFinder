@@ -12,7 +12,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B46b (added: three sleeps in widget tests), then CF-B47
+- Current task: CF-B43d (added: two iOS test races), then CF-B47
 - Fix round: 0
 
 ## Merge pieces
@@ -39,7 +39,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B45a: passed after 2 fix rounds (992 Go tests), with an extra review before each round.
 - CF-B43-ci: a CF-B43c test raced on the slower CI runner; its waits now match its assertions (b2cd6e7).
 - CF-B45b: passed first time (158 iOS tests). CF-B45 complete.
-- CF-B46: passed after 2 fix rounds (217 iOS tests), with an extra review before each. A session gate on the widget writer keeps the file to the signed-in account. Plan change: CF-B46b added for three test sleeps.
+- CF-B46: passed after 2 fix rounds (217 iOS tests), with an extra review before each. A session gate on the widget writer keeps the file to the signed-in account. Plan change: CF-B46b added for three test sleeps; passed after 2 rounds. CF-B43d added: `aKeySetBeforeTheTabsAppearIsOpenedOnce` still fails sometimes after CF-B43-ci, and `waitForNoCachedProfile` waits on nothing.
 
 ## Decisions and plan changes
 

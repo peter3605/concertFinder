@@ -51,10 +51,12 @@ extension SessionLifecycleTests {
         #expect(container.saved.hasSpotify() == false, "signed out: no Spotify")
         container.auth.updateProfile(Me(id: "u1", spotifyUserId: "sp1", displayName: "A"))
         #expect(container.saved.hasSpotify())
+        // One cache write outstanding at a time, so u1's cannot land after u2's.
+        try await Self.waitForCachedProfile(id: "u1")
         container.auth.updateProfile(Me(id: "u2", spotifyUserId: "", displayName: "B"))
         #expect(container.saved.hasSpotify() == false)
         // updateProfile caches the profile on disk; leave none for later tests.
-        try? await Task.sleep(for: .milliseconds(100))
+        try await Self.waitForCachedProfile(id: "u2")
         try? await CachedProfile.clear()
     }
 
@@ -85,6 +87,17 @@ extension SessionLifecycleTests {
         let clock = ContinuousClock()
         let end = clock.now + limit
         while !done(), clock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    /// Waits until the fire-and-forget `CachedProfile.save` has written the profile `id`.
+    @MainActor private static func waitForCachedProfile(id: String, _ limit: Duration = .seconds(20)) async throws {
+        let clock = ContinuousClock()
+        let end = clock.now + limit
+        while clock.now < end {
+            if let me = try? await CachedProfile.load(), me.id == id { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("the cached profile \(id) was never written")
     }
 
     private static func savedJSON(key: String, title: String) -> String {
@@ -382,7 +395,6 @@ extension SessionLifecycleTests {
         try await Self.widgetWaitUntil { StubURLProtocol.recorded.contains { $0.method == "DELETE" && $0.path == "/api/me/saved-concerts/d1" } }
         await auth.signOut()
         await toggle.value
-        try await Task.sleep(for: .milliseconds(50))
         #expect(readsAtReset >= 0)
         #expect(Self.savedReads() == readsAtReset + 0, "a Saved request was sent after the reset")
         #expect(saved.events.isEmpty, "the next account would open Saved on the previous account's saves")
@@ -470,12 +482,12 @@ extension SessionLifecycleTests {
         let body = try Self.sessionBody()
         let me = try ModelDecodingTests.decode(MobileExchangeResponse.self, "session-email").user
         try await CachedProfile.save(me)
-        defer { Task { try? await CachedProfile.clear() } }
         StubURLProtocol.routes = ["/api/auth/me": .init(status: 503, json: body.me)]
         let (auth, tokens) = Self.authWithKeychain(share: share, api: StubURLProtocol.makeClient(tokens: StubTokenStore()))
         _ = await tokens.store("t")
         defer { Task { await tokens.clear() } }
         await auth.restore()
+        try? await CachedProfile.clear()
         guard case .signedIn = auth.state else { Issue.record("not signed in: \(auth.state)"); return }
         #expect(share.isOpen)
     }
@@ -498,14 +510,18 @@ extension SessionLifecycleTests {
         let body = try Self.sessionBody()
         StubURLProtocol.routes = ["/api/auth/email/consume": .init(status: 200, json: body.full)]
         let (auth, tokens) = Self.authWithKeychain(share: share, api: StubURLProtocol.makeClient(tokens: StubTokenStore()))
-        defer { Task { await tokens.clear(); try? await CachedProfile.clear() } }
         await auth.handleEmailLink(token: "link")
         guard case .signedIn(let me) = auth.state else { Issue.record("not signed in: \(auth.state)"); return }
         #expect(share.isOpen)
         share.clear()
+        // finishSignIn already cached the profile; clear it so the wait below sees updateProfile's own save.
+        try? await CachedProfile.clear()
         auth.updateProfile(me)
         #expect(!share.isOpen, "a late /me answer reopened the gate")
-        try? await Task.sleep(for: .milliseconds(100))
+        // updateProfile caches the profile in a fire-and-forget task; let it land, then clear it.
+        try await Self.waitForCachedProfile(id: me.id)
+        try? await CachedProfile.clear()
+        await tokens.clear()
     }
 
     @MainActor @Test func signOutExpiryAndDeletionCloseTheGate() async throws {
@@ -558,7 +574,6 @@ extension SessionLifecycleTests {
         let saved = SavedModel(api: api)
         saved.widget = share
         let (auth, tokens) = Self.authWithKeychain(share: share, api: api)
-        defer { Task { await tokens.clear(); try? await CachedProfile.clear() } }
         auth.onSignOut = { saved.reset() }
 
         StubURLProtocol.recorded = []
@@ -582,5 +597,7 @@ extension SessionLifecycleTests {
         await late.value
         #expect(saved.events.map(\.eventKey) == ["b"], "A's late answer reached B's list")
         #expect(store.read()?.shows.map(\.eventKey) == ["b"], "B's file is missing or holds A's show")
+        try? await CachedProfile.clear()
+        await tokens.clear()
     }
 }
