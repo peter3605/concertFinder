@@ -81,6 +81,9 @@ Subscribe to an artist to get a notification when they add a show near you. Save
 Sign in your way
 Sign in with Apple or with your email address. No password to remember.
 
+Early access
+New accounts need an invite code for now. If you don't have one, ask for it on the Create an account screen and we'll email you when there's room. We let people in a few at a time.
+
 ConcertFinder currently covers shows in the United States.
 ```
 
@@ -132,7 +135,7 @@ The account is already set up with a location (New York) and followed genres (Ro
 - In Settings: push and email notification preferences, the privacy policy and terms, Sign out, and Delete account.
 
 ACCOUNTS AND SIGN-IN OPTIONS
-Sign in with Apple and email sign-in are the primary options and work for anyone. ConcertFinder is in early access, so creating a new account needs an invite code; signing in to an existing account never does. The review account above already exists, so no code is needed.
+Sign in with Apple and email sign-in are the primary options and work for anyone. ConcertFinder is in early access, so creating a new account needs an invite code; signing in to an existing account never does. Someone without a code can ask for one on the Create an account tab; we approve requests by hand and reply by email. You don't need to do this. The review account above already exists, so no code is needed.
 
 SPOTIFY SIGN-IN IS LIMITED TO INVITED ACCOUNTS
 The "Continue with Spotify" button is in a secondary section labelled "For accounts that were invited to sign in with Spotify." Spotify's developer terms restrict our app to a small allowlist of accounts that we add by hand in Spotify's dashboard, and Spotify does not grant more to individual developers. A Spotify account that is not on that list cannot complete Spotify sign-in, so please use the review account above. Spotify is optional: every feature of the app works without it. ConcertFinder is not affiliated with or endorsed by Spotify.
@@ -151,12 +154,11 @@ Concert listings come from Ticketmaster and cover the United States.
 
 ## What's New
 
-App Store Connect → the version page. **Absent on a 1.0** - there is no field
-until the second version. Add `whats_new` to `STORE_COPY_FIELDS` in
-`release.conf` from then on, and rewrite this every release: the check can
-count it, but it cannot tell whether it still describes the last one.
+App Store Connect → the version page. Absent on a 1.0. `whats_new` is in
+`STORE_COPY_FIELDS` in `release.conf`; rewrite this every release: the check
+can count it, but it cannot tell whether it still describes the last one.
 
 <!-- field: whats_new limit: 4000 -->
 ```
-REPLACE_ME
+No invite code? You can now ask for one in the app. On Create an account, tap "No code? Ask for an invite" and enter your email address. We read every request and let people in a few at a time, as room allows.
 ```

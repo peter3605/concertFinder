@@ -3,7 +3,7 @@ The agent loop's work on the post-launch milestone (`work/PLAN.md`). Draft: merg
 - [x] CF-B38 Let people ask for an invite
 - [x] CF-B39 Link the website to the App Store
 - [x] CF-B40 Remove Songkick
-- [ ] CF-B41 Prepare iOS 1.2.0
+- [x] CF-B41 Prepare iOS 1.2.0
 - [ ] CF-B42 Offer alerts when someone picks an artist
 - [ ] CF-B43 Canceled, postponed and rescheduled shows
 - [ ] CF-B44 On-sale reminders

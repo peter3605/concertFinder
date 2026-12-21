@@ -18,6 +18,9 @@ verdict_on_failure() {
 }
 trap verdict_on_failure EXIT
 mkdir -p .loop
+# xcodebuild serialises its whole environment into the build tree, so a token exported in the
+# calling shell would be written to ios/build. xcodebuild_scrubbed removes secret-named variables first.
+source scripts/release/lib/build-env.sh
 log="$PWD/.loop/ios-test.log"
 
 step="required tools"
@@ -43,7 +46,7 @@ if ! [[ "$udid" =~ ^[0-9A-Fa-f-]{36}$ ]]; then
 fi
 
 step="xcodebuild test"; echo "== xcodebuild test"
-if ! xcodebuild test -project ConcertFinder.xcodeproj -scheme ConcertFinder \
+if ! xcodebuild_scrubbed test -project ConcertFinder.xcodeproj -scheme ConcertFinder \
   -destination "id=${udid}" -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO "$@" \
   >"$log" 2>&1; then
   echo "-- failures (full output: .loop/ios-test.log)"

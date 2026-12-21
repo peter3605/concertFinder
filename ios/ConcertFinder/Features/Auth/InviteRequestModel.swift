@@ -59,12 +59,13 @@ final class InviteRequestModel {
     }
 
     static func message(for error: Error) -> String {
+        // A 429 arrives as `.throttled`, never as a status, so there is no
+        // `case 429` below.
         if case .throttled = error as? APIError {
             return "Too many tries. Please wait a minute and try again."
         }
         switch (error as? APIError)?.status {
         case 400: return "Enter a valid email address."
-        case 429: return "Too many tries. Please wait a minute and try again."
         default: return "Something went wrong. Please try again."
         }
     }

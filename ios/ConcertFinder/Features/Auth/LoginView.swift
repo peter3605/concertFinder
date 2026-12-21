@@ -302,6 +302,7 @@ private struct InviteRequestForm: View {
                     .autocorrectionDisabled()
                     .submitLabel(.send)
                     .onSubmit { Task { await model.send() } }
+                    .accessibilityLabel("Email address for the invite request")
                     .accessibilityIdentifier("invite-request-email")
                 Text("We'll use your address only to answer this request.")
                     .font(.caption)
