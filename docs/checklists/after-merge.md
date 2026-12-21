@@ -33,7 +33,7 @@ Format: `- [ ] CF-NN: what to do or check, and what "good" looks like`.
 
 - [ ] CF-B39: open concertfinder.app in Safari on an iPhone. Good: Apple's banner for ConcertFinder at the
   top, and "Get the iPhone app" on the login page opens the listing. Private windows never show it. Also open
-  `/app/callback` in a browser: its list links to the App Store.
+  `/app/auth/callback` in a browser: its list links to the App Store.
 - [ ] CF-B39: optional. The picture in link previews (`web/public/og.png`) says "by the artists you already
   listen to". It doesn't name Spotify, so it was left alone; redraw it if you want it to say "pick".
 
