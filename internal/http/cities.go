@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -119,6 +120,11 @@ func (h *CitiesHandler) Post(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "label must be at most 60 characters", http.StatusBadRequest)
 		return
 	}
+	// A NUL passes every other check and then fails the INSERT as a 500.
+	if strings.ContainsFunc(label, unicode.IsControl) {
+		http.Error(w, "label must not contain control characters", http.StatusBadRequest)
+		return
+	}
 	if req.Latitude != nil && req.Longitude != nil {
 		if !validCoords(*req.Latitude, *req.Longitude) {
 			http.Error(w, "latitude must be -90..90 and longitude -180..180", http.StatusBadRequest)
@@ -161,7 +167,15 @@ func (h *CitiesHandler) Post(w http.ResponseWriter, r *http.Request) {
 		}
 		// The geocoder's name wins over a typed label, as the spec says; it is
 		// cut to the label's limit so a long Nominatim name stays bounded.
-		label = truncateRunes(strings.TrimSpace(res.DisplayName), maxCityLabel)
+		name := strings.TrimSpace(res.DisplayName)
+		if strings.ContainsFunc(name, unicode.IsControl) {
+			// The geocoder's name is third-party text: refuse it rather than
+			// store a byte the database rejects.
+			slog.Warn("geocode returned a name with control characters")
+			http.Error(w, "geocode failed", http.StatusBadGateway)
+			return
+		}
+		label = truncateRunes(name, maxCityLabel)
 	}
 	lat, lng = roundCoord(lat), roundCoord(lng)
 	if label == "" {
@@ -204,7 +218,7 @@ func (h *CitiesHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found, err := db.DeleteUserCity(r.Context(), h.Pool, u.ID, id, func(c db.UserCity) string {
-		return jobs.LocationKey(concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles})
+		return jobs.LocationKey(jobs.CityLocation(c))
 	})
 	if err != nil {
 		slog.Error("cities: delete failed", "err", err, "user", u.ID)

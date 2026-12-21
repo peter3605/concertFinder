@@ -134,6 +134,10 @@ type Event struct {
 	// on its acts (CF-B43).
 	Status          string `json:"status,omitempty"`
 	RescheduledFrom string `json:"rescheduled_from,omitempty"`
+	// CityIDs names which of the selected cities found this event ("home" or
+	// a city's id), set only on a feed asked for with cities= or city=
+	// (CF-B47b), so every other response is unchanged.
+	CityIDs []string `json:"city_ids,omitempty"`
 }
 
 // Concert is the canonical shape returned to the frontend. One row per

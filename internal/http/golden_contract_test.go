@@ -69,6 +69,8 @@ func TestGoldenFixtures(t *testing.T) {
 		{"show-status", goldenShowStatus()},
 		// CF-B47: GET /me/cities.
 		{"cities-list", goldenCitiesList()},
+		// CF-B47b: a cities=all feed, one show found by two cities, one city refreshing.
+		{"cities-feed", goldenCitiesFeed()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Indented and newline-terminated so a diff on failure is
@@ -458,6 +460,48 @@ func goldenCitiesList() citiesResponse {
 		Cities: []cityDTO{
 			{ID: "5b1f4e0a-8c1d-4f7e-9a53-0d2f6e7b1c41", Label: "Chicago, Cook County, Illinois, United States", Latitude: 41.88, Longitude: -87.63, RadiusMiles: 40},
 			{ID: "c3a7d9b2-1e64-4a08-b5f3-7e92a1d04c68", Label: "Los Angeles", Latitude: 34.05, Longitude: -118.24, RadiusMiles: 25},
+		},
+	}
+}
+
+// goldenCitiesFeed is GET /me/concerts?cities=all for an account with home and
+// one more city: the festival-free case that matters, a show both cities
+// found (one event, both city_ids), one only the second found, and the second
+// city mid-scan.
+func goldenCitiesFeed() concertsResponse {
+	computed := time.Date(2026, 8, 23, 9, 14, 22, 0, time.UTC)
+	older := computed.Add(-8 * time.Hour)
+	const chicago = "5b1f4e0a-8c1d-4f7e-9a53-0d2f6e7b1c41"
+	home := concerts.Location{Latitude: 41.5, Longitude: -87.9, RadiusMiles: 40}
+	return concertsResponse{
+		Location: home,
+		Count:    2,
+		Events: []concerts.Event{
+			{
+				EventKey: "0a1b2c3d4e5f60718293a4b5c6d7e8f9", Date: time.Date(2026, 9, 12, 1, 0, 0, 0, time.UTC),
+				LocalDate: "2026-09-11", Venue: "Aragon Ballroom", City: "Chicago", State: "IL", Country: "US",
+				Acts:    []concerts.Act{goldenAct("tm:K8vZ9171o7V", "Wednesday", "11223344556677889900aabbccddeeff", []string{"indie rock"}, false, false, "")},
+				Links:   []concerts.TicketLink{{Source: "ticketmaster", URL: "https://www.ticketmaster.com/event/example-1"}},
+				CityIDs: []string{"home", chicago},
+			},
+			{
+				EventKey: "1b2c3d4e5f60718293a4b5c6d7e8f900", Date: time.Date(2026, 9, 20, 1, 0, 0, 0, time.UTC),
+				LocalDate: "2026-09-19", Venue: "Metro", City: "Chicago", State: "IL", Country: "US",
+				Acts:    []concerts.Act{goldenAct("tm:K8vZ917Cz4f", "Waxahatchee", "2233445566778899aabbccddeeff0011", []string{"indie rock"}, false, false, "")},
+				Links:   []concerts.TicketLink{{Source: "ticketmaster", URL: "https://www.ticketmaster.com/event/example-2"}},
+				CityIDs: []string{chicago},
+			},
+		},
+		Facets: facetSet{
+			Genres: []facet{{Value: "indie rock", Count: 2}},
+			Venues: []facet{{Value: "Aragon Ballroom", Count: 1}, {Value: "Metro", Count: 1}},
+		},
+		ComputedAt: &older,
+		Refreshing: true,
+		Complete:   true,
+		Cities: []feedCityDTO{
+			{ID: "home", Location: home, ComputedAt: &computed, Complete: true},
+			{ID: chicago, Label: "Chicago, Cook County, Illinois, United States", Location: concerts.Location{Latitude: 41.88, Longitude: -87.63, RadiusMiles: 40}, ComputedAt: &older, Refreshing: true, Complete: true},
 		},
 	}
 }

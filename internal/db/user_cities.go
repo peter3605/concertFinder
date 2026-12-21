@@ -93,6 +93,24 @@ FROM user_cities WHERE user_id = $1 ORDER BY created_at, id`, userID)
 	return out, rows.Err()
 }
 
+// GetUserCity returns the user's own city, and false when there is none with
+// that id or it is another user's: the one lookup behind city=<id>, so a
+// guessed id reads as absent.
+func GetUserCity(ctx context.Context, pool *pgxpool.Pool, userID, id uuid.UUID) (UserCity, bool, error) {
+	var c UserCity
+	err := pool.QueryRow(ctx, `
+SELECT id, user_id, latitude, longitude, radius_miles, label, created_at
+FROM user_cities WHERE id = $1 AND user_id = $2`, id, userID).
+		Scan(&c.ID, &c.UserID, &c.Latitude, &c.Longitude, &c.RadiusMiles, &c.Label, &c.CreatedAt)
+	if err != nil {
+		if errors.Is(err, ErrNoRows) {
+			return UserCity{}, false, nil
+		}
+		return UserCity{}, false, err
+	}
+	return c, true, nil
+}
+
 // ListAllUserCities returns every extra city of every user, for the nightly
 // fanout and the janitor, which filter by who may use them.
 func ListAllUserCities(ctx context.Context, pool *pgxpool.Pool) ([]UserCity, error) {

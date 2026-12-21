@@ -371,6 +371,19 @@ struct ModelDecodingTests {
         #expect(entry.events[0].status == nil)
         #expect(entry.events[0].acts[0].status == nil)
     }
+
+    /// CF-B47b, CFI-3: a `cities=all` feed carries `cities` and `city_ids`,
+    /// which today's build knows nothing of. It must still decode as an
+    /// ordinary feed: one card for the show two cities found.
+    @Test func aCitiesFeedDecodesWithTodaysModels() throws {
+        let response = try Self.decode(ConcertsResponse.self, "cities-feed")
+        #expect(response.count == 2)
+        #expect(response.events.count == 2)
+        #expect(response.events[0].acts.count == 1)
+        #expect(response.refreshing)
+        #expect(response.complete)
+        #expect(response.facets.venues.count == 2)
+    }
 }
 
 /// Anchors `Bundle(for:)` to the test bundle so fixtures resolve.

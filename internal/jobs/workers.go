@@ -836,15 +836,12 @@ func (w *SendDigestWorker) digest(ctx context.Context, user db.User) error {
 			return err
 		}
 		for _, c := range cities {
-			locKeys = append(locKeys, LocationKey(concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles}))
+			locKeys = append(locKeys, LocationKey(CityLocation(c)))
 		}
 	}
 	var (
-		dedupKeys []string
-		seenKey   = map[string]bool{}
-		refs      = concerts.ArtistRefs{}
-		seenLoc   = map[string]bool{}
-		snapshots int
+		parts   []concerts.SnapshotPart
+		seenLoc = map[string]bool{}
 	)
 	for _, locKey := range locKeys {
 		if seenLoc[locKey] {
@@ -861,25 +858,14 @@ func (w *SendDigestWorker) digest(ctx context.Context, user db.User) error {
 		if !hit {
 			continue
 		}
-		snapshots++
-		for _, k := range snap.DedupKeys {
-			if !seenKey[k] {
-				seenKey[k] = true
-				dedupKeys = append(dedupKeys, k)
-			}
-		}
-		r, err := concerts.DecodeArtistRefs(snap.ArtistRefs)
-		if err != nil {
-			return err
-		}
-		for k, v := range r {
-			if _, ok := refs[k]; !ok {
-				refs[k] = v
-			}
-		}
+		parts = append(parts, concerts.SnapshotPart{DedupKeys: snap.DedupKeys, ArtistRefs: snap.ArtistRefs})
 	}
-	if snapshots == 0 {
+	if len(parts) == 0 {
 		return nil
+	}
+	dedupKeys, refs, err := concerts.UnionSnapshots(parts)
+	if err != nil {
+		return err
 	}
 	// Post-normalization: snapshots hold dedup_keys; join against the
 	// shared concerts table to get full bodies.
@@ -891,10 +877,7 @@ func (w *SendDigestWorker) digest(ctx context.Context, user db.User) error {
 	if err != nil {
 		return err
 	}
-	if snapshots > 1 {
-		// One snapshot is already in date order; a union is not.
-		sort.SliceStable(all, func(i, j int) bool { return all[i].Date.Before(all[j].Date) })
-	}
+	concerts.OrderUnion(all, len(parts))
 	concerts.ApplyArtistRefs(all, refs)
 	// First-ever digest caps at 60 days out so we don't dump an entire tour
 	// year into one email. Detected by an exact count of prior sends: the
@@ -1207,7 +1190,7 @@ func (w *JanitorWorker) pruneStaleSnapshots(ctx context.Context) (int64, error) 
 	for _, c := range cities {
 		keep = append(keep, db.CurrentLocationKey{
 			UserID:      c.UserID,
-			LocationKey: LocationKey(concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles}),
+			LocationKey: LocationKey(CityLocation(c)),
 		})
 	}
 	return db.PruneStaleSnapshots(ctx, w.Pool, keep, 30)
@@ -1343,7 +1326,7 @@ WHERE s.last_seen_at > now() - interval '14 days'
 		}
 		seen := map[string]bool{LocationKey(concerts.Location{Latitude: lat, Longitude: lng, RadiusMiles: radius}): true}
 		for _, c := range extra[t.id] {
-			k := LocationKey(concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles})
+			k := LocationKey(CityLocation(c))
 			if seen[k] {
 				continue
 			}
@@ -1470,4 +1453,10 @@ func audienceFor(u db.User, siteURL, unsubURL string) email.Audience {
 		SiteURL:        siteURL,
 		UnsubscribeURL: unsubURL,
 	}
+}
+
+// CityLocation is the one mapping from an extra city to the location a scan,
+// a snapshot key and the feed use (CF-B47b).
+func CityLocation(c db.UserCity) concerts.Location {
+	return concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles}
 }

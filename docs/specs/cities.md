@@ -35,6 +35,8 @@ that know nothing of cities are unaffected. An unknown or not-this-user's `city`
   refreshing, complete, retry_after? }]` for the cities read, and on each event `city_ids` (which selected cities found it). Top
   level: `refreshing` if any city is, `complete` if all are, `retry_after` the latest of the incomplete cities'. `location` stays
   the home city's.
+- Also: top-level `computed_at` is the oldest snapshot read and `genre_horizon` the earliest; `city` wins over `cities`; an
+  unknown `cities` value is ignored; `city=<id>` is 404 when cities are not available.
 - `POST /me/concerts/refresh` takes the same parameters. Each city is refused or enqueued by today's rules. 202 if any was
   enqueued; else 429 with the soonest lift and that city's reason.
 

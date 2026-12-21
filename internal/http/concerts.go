@@ -5,10 +5,12 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -76,6 +78,10 @@ type concertsResponse struct {
 	// than implying otherwise. Omitted when there is no genre pick or nothing
 	// was cut, so other users' responses are unchanged.
 	GenreHorizon string `json:"genre_horizon,omitempty"`
+	// Cities is one entry per city the feed covers, present only when the
+	// request carried cities= or city= (CF-B47b), so builds that know nothing
+	// of cities see the response they always did.
+	Cities []feedCityDTO `json:"cities,omitempty"`
 }
 
 type facetSet struct {
@@ -163,121 +169,88 @@ func (h *ConcertsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}()
 	pre.Wait()
 
-	if !validCoords(loc.Latitude, loc.Longitude) {
-		// Defence in depth rather than a reachable state: PUT /me/location
-		// validates what it stores and config.Validate rejects a bad
-		// USER_LATITUDE/USER_LONGITUDE at startup. It is here because the
-		// consequence of a bad pair reaching this point is not an error — it
-		// is a valid-looking location_key, a snapshot filed under it, and a
-		// five-minute scan job, all of which look completely normal from the
-		// outside.
-		slog.Error("concerts: refusing to scan an out-of-range location",
-			"user", u.ID, "lat", loc.Latitude, "lng", loc.Longitude)
-		http.Error(w, "your saved location is invalid; set it again", http.StatusInternalServerError)
+	sel, withCities, code := h.selectCities(r, u, loc)
+	if code != 0 {
+		if code == http.StatusNotFound {
+			http.NotFound(w, r)
+		} else {
+			http.Error(w, "internal error", code)
+		}
 		return
 	}
-
-	locKey := jobs.LocationKey(loc)
-
-	var (
-		found      []concerts.Concert
-		computedAt *time.Time
-		hasSnap    bool
-		// complete is false when the scan behind this snapshot didn't
-		// cover every artist; such a snapshot is always treated as stale.
-		complete bool
-		// retryAfter, when set, is the earliest time a re-scan could do
-		// any better (the user's daily upstream quota resets then).
-		retryAfter *time.Time
-		// genreHorizon: see concertsResponse.GenreHorizon.
-		genreHorizon string
-	)
-	if snap, hit, err := db.GetConcertSnapshot(r.Context(), h.Pool, u.ID, locKey); err != nil {
-		slog.Warn("concerts: snapshot read failed", "err", err, "user", u.ID)
-	} else if hit {
-		hasSnap = true
-		complete = snap.Complete
-		retryAfter = snap.RetryAfter
-		genreHorizon = snap.GenreHorizon
-		t := snap.ComputedAt
-		computedAt = &t
-		// Cache lookup keyed on (user, location, computed_at). A new scan
-		// bumps computed_at and misses the cache; the new payload is
-		// installed on next request.
-		// Read before the rows are, so a change landing meanwhile leaves the
-		// entry stored under the older number and the next read refills it.
-		gen := db.ShowGeneration()
-		if h.SnapshotCache != nil {
-			if cs, ok := h.SnapshotCache.Get(u.ID, locKey, snap.ComputedAt, gen); ok {
-				found = cs
-			}
+	for _, c := range sel {
+		if !validCoords(c.Loc.Latitude, c.Loc.Longitude) {
+			// Defence in depth rather than a reachable state: PUT /me/location
+			// validates what it stores and config.Validate rejects a bad
+			// USER_LATITUDE/USER_LONGITUDE at startup. It is here because the
+			// consequence of a bad pair reaching this point is not an error — it
+			// is a valid-looking location_key, a snapshot filed under it, and a
+			// five-minute scan job, all of which look completely normal from the
+			// outside.
+			slog.Error("concerts: refusing to scan an out-of-range location",
+				"user", u.ID, "lat", c.Loc.Latitude, "lng", c.Loc.Longitude)
+			http.Error(w, "your saved location is invalid; set it again", http.StatusInternalServerError)
+			return
 		}
-		if found == nil {
-			blobs, err := db.GetConcertsByDedupKeys(r.Context(), h.Pool, snap.DedupKeys)
-			if err != nil {
-				slog.Warn("concerts: load concerts failed", "err", err, "user", u.ID)
-				hasSnap = false
-			} else if assembled, err := concerts.AssembleByKey(snap.DedupKeys, blobs); err != nil {
-				slog.Warn("concerts: assemble failed", "err", err, "user", u.ID)
-				hasSnap = false
-			} else if refs, err := concerts.DecodeArtistRefs(snap.ArtistRefs); err != nil {
-				slog.Warn("concerts: artist refs decode failed", "err", err, "user", u.ID)
-				hasSnap = false
+	}
+
+	// Each selected city is read, judged stale and enqueued by today's rules,
+	// on its own snapshot (CF-B47b). Without cities= or city= there is one,
+	// home, and every step below is what it was before.
+	reads := make([]*cityRead, len(sel))
+	for i, c := range sel {
+		cr := &cityRead{city: c, locKey: jobs.LocationKey(c.Loc)}
+		if snap, hit, err := db.GetConcertSnapshot(r.Context(), h.Pool, u.ID, cr.locKey); err != nil {
+			slog.Warn("concerts: snapshot read failed", "err", err, "user", u.ID)
+		} else if hit {
+			cr.snap = &snap
+			cr.hasSnap = true
+			cr.complete = snap.Complete
+			cr.retryAfter = snap.RetryAfter
+			cr.genreHorizon = snap.GenreHorizon
+			t := snap.ComputedAt
+			cr.computedAt = &t
+		}
+		reads[i] = cr
+	}
+	found := h.loadUnion(r.Context(), u.ID, reads)
+
+	for _, cr := range reads {
+		// SWR: enqueue a background scan when the snapshot is missing, older
+		// than the staleness window, or known to be partial. River's uniqueness
+		// (declared on ScanConcertsArgs) guarantees we don't pile up duplicate
+		// jobs if the user refreshes rapidly.
+		stale := !cr.hasSnap ||
+			!cr.complete ||
+			(cr.computedAt != nil && time.Since(*cr.computedAt) > h.SnapshotStaleAfter)
+
+		// ...unless the last scan told us to wait. A quota-capped scan stays
+		// incomplete — and therefore permanently "stale" — until the daily
+		// ledger resets, so without this the 10s poll loop re-enqueues a scan
+		// that cannot succeed, every 10s, for the rest of the day.
+		if cr.retryAfter != nil && time.Now().Before(*cr.retryAfter) {
+			stale = false
+		}
+		// ...or there is nothing to scan. A user with no picks and no Spotify can
+		// never produce a snapshot, and a missing snapshot reads as stale, so
+		// without this the 10s poll would enqueue a scan every 10s forever. An
+		// unknown state (the lookup failed) also holds off; the next poll asks
+		// again.
+		if pickState != hasSubject {
+			stale = false
+		}
+		if stale && h.River != nil {
+			// Uniqueness is declared on ScanConcertsArgs.InsertOpts: one scan in
+			// flight per (user, location). Supplying opts here would override
+			// that and reopen the concurrent-scan starvation this fixed.
+			if err := h.enqueueScan(r.Context(), u.ID, cr.city.Loc); err != nil {
+				slog.Warn("concerts: scan enqueue failed", "err", err, "user", u.ID)
 			} else {
-				// The shared rows hold no artist ID or genres; this user's
-				// come from their own snapshot. Before the cache, so a hit
-				// is already overlaid, and before facets, filters and the
-				// subscribe tag below, all of which read them (CF-28).
-				concerts.ApplyArtistRefs(assembled, refs)
-				found = assembled
-				if h.SnapshotCache != nil {
-					h.SnapshotCache.Put(u.ID, locKey, snap.ComputedAt, gen, assembled)
-				}
+				cr.refreshing = true
 			}
 		}
 	}
-
-	// SWR: enqueue a background scan when the snapshot is missing, older
-	// than the staleness window, or known to be partial. River's uniqueness
-	// (declared on ScanConcertsArgs) guarantees we don't pile up duplicate
-	// jobs if the user refreshes rapidly.
-	stale := !hasSnap ||
-		!complete ||
-		(computedAt != nil && time.Since(*computedAt) > h.SnapshotStaleAfter)
-
-	// ...unless the last scan told us to wait. A quota-capped scan stays
-	// incomplete — and therefore permanently "stale" — until the daily
-	// ledger resets, so without this the 10s poll loop re-enqueues a scan
-	// that cannot succeed, every 10s, for the rest of the day.
-	if retryAfter != nil && time.Now().Before(*retryAfter) {
-		stale = false
-	}
-	// ...or there is nothing to scan. A user with no picks and no Spotify can
-	// never produce a snapshot, and a missing snapshot reads as stale, so
-	// without this the 10s poll would enqueue a scan every 10s forever. An
-	// unknown state (the lookup failed) also holds off; the next poll asks
-	// again.
-	if pickState != hasSubject {
-		stale = false
-	}
-
-	refreshing := false
-	if stale && h.River != nil {
-		args := jobs.ScanConcertsArgs{
-			UserID:      u.ID,
-			Latitude:    loc.Latitude,
-			Longitude:   loc.Longitude,
-			RadiusMiles: loc.RadiusMiles,
-		}
-		// Uniqueness is declared on ScanConcertsArgs.InsertOpts: one scan in
-		// flight per (user, location). Supplying opts here would override
-		// that and reopen the concurrent-scan starvation this fixed.
-		if _, err := h.River.Insert(r.Context(), args, nil); err != nil {
-			slog.Warn("concerts: scan enqueue failed", "err", err, "user", u.ID)
-		} else {
-			refreshing = true
-		}
-	}
+	top := summarize(reads, withCities)
 
 	// Facets describe the set the user is choosing *within*, so they are
 	// computed before the user's own filters are applied but after the
@@ -306,20 +279,278 @@ func (h *ConcertsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	// any of its acts does.
 	events := concerts.GroupEvents(filtered)
 
-	writeJSON(w, concertsResponse{
+	resp := concertsResponse{
 		Location:   loc,
 		Count:      len(events),
 		Events:     events,
 		Facets:     facets,
-		ComputedAt: computedAt,
-		Refreshing: refreshing,
+		ComputedAt: top.computedAt,
+		Refreshing: top.refreshing,
 		// A missing snapshot isn't "incomplete", it's "not built yet" —
 		// that's what Refreshing communicates.
-		Complete:     !hasSnap || complete,
-		RetryAfter:   retryAfter,
+		Complete:     top.complete,
+		RetryAfter:   top.retryAfter,
 		NeedsPicks:   pickState == needsPicks,
-		GenreHorizon: genreHorizon,
-	})
+		GenreHorizon: top.genreHorizon,
+	}
+	if withCities {
+		resp.Cities = feedCities(reads)
+		tagCityIDs(resp.Events, reads)
+	}
+	writeJSON(w, resp)
+}
+
+// feedCity is one city a feed read covers: "home", or an extra city's id.
+type feedCity struct {
+	ID    string
+	Label string
+	Loc   concerts.Location
+}
+
+// cityRead is one selected city's snapshot and what the SWR rules decided.
+type cityRead struct {
+	city   feedCity
+	locKey string
+	snap   *db.ConcertSnapshot
+	// hasSnap is false for a missing snapshot, a failed read, or one whose
+	// shows could not be loaded: all of them are "not built yet".
+	hasSnap      bool
+	complete     bool
+	computedAt   *time.Time
+	retryAfter   *time.Time
+	genreHorizon string
+	refreshing   bool
+}
+
+// selectCities resolves cities= and city= (docs/specs/cities.md, "Feed").
+// With neither it is home alone and withCities is false, so the response is
+// today's. A non-zero code is the status to answer with: 404 for a city that
+// is not this user's, which is the same answer as one that does not exist.
+func (h *ConcertsHandler) selectCities(r *http.Request, u auth.CurrentUser, home concerts.Location) ([]feedCity, bool, int) {
+	q := r.URL.Query()
+	homeCity := feedCity{ID: "home", Loc: home}
+	// Without the full user nothing is known about the account: home only.
+	full, haveFull := auth.FullUserFromContext(r.Context())
+	cityOK := haveFull && citiesAvailable(full)
+	if id := q.Get("city"); id != "" {
+		if id == "home" {
+			return []feedCity{homeCity}, true, 0
+		}
+		cid, err := uuid.Parse(id)
+		if err != nil || !cityOK {
+			return nil, true, http.StatusNotFound
+		}
+		c, ok, err := db.GetUserCity(r.Context(), h.Pool, u.ID, cid)
+		if err != nil {
+			slog.Error("concerts: city lookup failed", "err", err, "user", u.ID)
+			return nil, true, http.StatusInternalServerError
+		}
+		if !ok {
+			return nil, true, http.StatusNotFound
+		}
+		return []feedCity{cityToFeed(c)}, true, 0
+	}
+	if q.Get("cities") != "all" {
+		return []feedCity{homeCity}, false, 0
+	}
+	out := []feedCity{homeCity}
+	if cityOK {
+		cs, err := db.ListUserCities(r.Context(), h.Pool, u.ID)
+		if err != nil {
+			slog.Error("concerts: cities lookup failed", "err", err, "user", u.ID)
+			return nil, true, http.StatusInternalServerError
+		}
+		for _, c := range cs {
+			out = append(out, cityToFeed(c))
+		}
+	}
+	return out, true, 0
+}
+
+func cityToFeed(c db.UserCity) feedCity {
+	return feedCity{ID: c.ID.String(), Label: c.Label, Loc: jobs.CityLocation(c)}
+}
+
+func (h *ConcertsHandler) enqueueScan(ctx context.Context, userID uuid.UUID, loc concerts.Location) error {
+	_, err := h.River.Insert(ctx, jobs.ScanConcertsArgs{
+		UserID:      userID,
+		Latitude:    loc.Latitude,
+		Longitude:   loc.Longitude,
+		RadiusMiles: loc.RadiusMiles,
+	}, nil)
+	return err
+}
+
+// loadUnion assembles the shows of every selected city that has a snapshot
+// as one list, through concerts.UnionSnapshots (the digest's function too).
+// A union that cannot be loaded marks its cities "not built yet", which makes
+// them stale and enqueues them, as a single unreadable snapshot always did.
+func (h *ConcertsHandler) loadUnion(ctx context.Context, userID uuid.UUID, reads []*cityRead) []concerts.Concert {
+	var (
+		hit    []*cityRead
+		parts  []concerts.SnapshotPart
+		keys   []string
+		stamps []string
+		newest time.Time
+	)
+	for _, cr := range reads {
+		if !cr.hasSnap {
+			continue
+		}
+		hit = append(hit, cr)
+		parts = append(parts, concerts.SnapshotPart{DedupKeys: cr.snap.DedupKeys, ArtistRefs: cr.snap.ArtistRefs})
+		keys = append(keys, cr.locKey)
+		stamps = append(stamps, cr.locKey+"@"+strconv.FormatInt(cr.snap.ComputedAt.UnixNano(), 10))
+		if cr.snap.ComputedAt.After(newest) {
+			newest = cr.snap.ComputedAt
+		}
+	}
+	if len(hit) == 0 {
+		return nil
+	}
+	fail := func() []concerts.Concert {
+		for _, cr := range hit {
+			cr.hasSnap = false
+		}
+		return nil
+	}
+	// Cache lookup keyed on (user, location, computed_at). A new scan bumps
+	// computed_at and misses the cache; the new payload is installed on next
+	// request. A union is keyed on its snapshots together, at the newest
+	// computed_at: any of them being rebuilt moves that, and a city added or
+	// removed changes the key.
+	// Newest alone cannot tell that one city was rewritten with a time at or
+	// below another's, so more than one part is keyed on each part's own
+	// computed_at. A single part keeps the plain location key.
+	cacheKey := strings.Join(keys, "+")
+	if len(parts) > 1 {
+		cacheKey = strings.Join(stamps, "+")
+	}
+	// Read before the rows are, so a change landing meanwhile leaves the
+	// entry stored under the older number and the next read refills it.
+	gen := db.ShowGeneration()
+	if h.SnapshotCache != nil {
+		if cs, ok := h.SnapshotCache.Get(userID, cacheKey, newest, gen); ok {
+			return cs
+		}
+	}
+	dedupKeys, refs, err := concerts.UnionSnapshots(parts)
+	if err != nil {
+		slog.Warn("concerts: artist refs decode failed", "err", err, "user", userID)
+		return fail()
+	}
+	blobs, err := db.GetConcertsByDedupKeys(ctx, h.Pool, dedupKeys)
+	if err != nil {
+		slog.Warn("concerts: load concerts failed", "err", err, "user", userID)
+		return fail()
+	}
+	assembled, err := concerts.AssembleByKey(dedupKeys, blobs)
+	if err != nil {
+		slog.Warn("concerts: assemble failed", "err", err, "user", userID)
+		return fail()
+	}
+	// The shared rows hold no artist ID or genres; this user's come from their
+	// own snapshots. Before the cache, so a hit is already overlaid, and before
+	// facets, filters and the subscribe tag, all of which read them (CF-28).
+	concerts.ApplyArtistRefs(assembled, refs)
+	concerts.OrderUnion(assembled, len(parts))
+	if h.SnapshotCache != nil {
+		h.SnapshotCache.Put(userID, cacheKey, newest, gen, assembled)
+	}
+	return assembled
+}
+
+// feedTop is the top level of a feed over one or more cities.
+type feedTop struct {
+	computedAt   *time.Time
+	refreshing   bool
+	complete     bool
+	retryAfter   *time.Time
+	genreHorizon string
+}
+
+// summarize folds the cities' answers into the top level. One city, asked for
+// without cities= or city=, is passed through exactly as it was. Otherwise:
+// refreshing if any city is, complete only if all are (a city with no
+// snapshot is "not built yet", not incomplete), retry_after the latest of the
+// incomplete cities', computed_at the oldest snapshot (the feed is as fresh as
+// its stalest part) and genre_horizon the earliest, since a feed holds genre
+// shows only up to its shortest listing.
+func summarize(reads []*cityRead, withCities bool) feedTop {
+	top := feedTop{complete: true}
+	for _, cr := range reads {
+		top.refreshing = top.refreshing || cr.refreshing
+		if cr.hasSnap && !cr.complete {
+			top.complete = false
+		}
+		if cr.computedAt == nil { // no snapshot was read at all
+			continue
+		}
+		if top.computedAt == nil || cr.computedAt.Before(*top.computedAt) {
+			top.computedAt = cr.computedAt
+		}
+		if cr.genreHorizon != "" && (top.genreHorizon == "" || cr.genreHorizon < top.genreHorizon) {
+			top.genreHorizon = cr.genreHorizon
+		}
+	}
+	if !withCities {
+		top.retryAfter = reads[0].retryAfter
+		return top
+	}
+	for _, cr := range reads {
+		if cr.hasSnap && !cr.complete && cr.retryAfter != nil && (top.retryAfter == nil || cr.retryAfter.After(*top.retryAfter)) {
+			top.retryAfter = cr.retryAfter
+		}
+	}
+	return top
+}
+
+// feedCityDTO is one entry of the feed's cities list. Additive-only (CFI-3).
+type feedCityDTO struct {
+	ID         string            `json:"id"`
+	Label      string            `json:"label,omitempty"`
+	Location   concerts.Location `json:"location"`
+	ComputedAt *time.Time        `json:"computed_at,omitempty"`
+	Refreshing bool              `json:"refreshing"`
+	Complete   bool              `json:"complete"`
+	RetryAfter *time.Time        `json:"retry_after,omitempty"`
+}
+
+func feedCities(reads []*cityRead) []feedCityDTO {
+	out := make([]feedCityDTO, 0, len(reads))
+	for _, cr := range reads {
+		out = append(out, feedCityDTO{
+			ID: cr.city.ID, Label: cr.city.Label, Location: cr.city.Loc,
+			ComputedAt: cr.computedAt, Refreshing: cr.refreshing,
+			Complete: !cr.hasSnap || cr.complete, RetryAfter: cr.retryAfter,
+		})
+	}
+	return out
+}
+
+// tagCityIDs sets, on each event, which selected cities found it: those whose
+// snapshot holds the dedup key of any of its acts.
+func tagCityIDs(events []concerts.Event, reads []*cityRead) {
+	sets := make([]map[string]struct{}, len(reads))
+	for i, cr := range reads {
+		if !cr.hasSnap {
+			continue
+		}
+		sets[i] = make(map[string]struct{}, len(cr.snap.DedupKeys))
+		for _, k := range cr.snap.DedupKeys {
+			sets[i][k] = struct{}{}
+		}
+	}
+	for e := range events {
+		for i, cr := range reads {
+			for _, a := range events[e].Acts {
+				if _, ok := sets[i][a.DedupKey]; ok {
+					events[e].CityIDs = append(events[e].CityIDs, cr.city.ID)
+					break
+				}
+			}
+		}
+	}
 }
 
 // PickedReason is the feed's reason line for an artist the user picked by
@@ -429,45 +660,69 @@ func (h *ConcertsHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 			RadiusMiles: userLoc.RadiusMiles,
 		}
 	}
+	sel, _, code := h.selectCities(r, u, loc)
+	if code != 0 {
+		if code == http.StatusNotFound {
+			http.NotFound(w, r)
+		} else {
+			http.Error(w, "internal error", code)
+		}
+		return
+	}
 	// Same guard as Get, and for the same reason: this path enqueues the very
 	// job the coordinate identifies.
-	if !validCoords(loc.Latitude, loc.Longitude) {
-		slog.Error("refresh: refusing to scan an out-of-range location",
-			"user", u.ID, "lat", loc.Latitude, "lng", loc.Longitude)
-		http.Error(w, "your saved location is invalid; set it again", http.StatusInternalServerError)
-		return
-	}
-	locKey := jobs.LocationKey(loc)
-
-	var snapshot *db.ConcertSnapshot
-	if snap, hit, err := db.GetConcertSnapshot(r.Context(), h.Pool, u.ID, locKey); err != nil {
-		// Leave snapshot nil and let the scan run: failing to read the
-		// snapshot is no reason to refuse a refresh the user asked for.
-		slog.Warn("refresh: snapshot read failed", "err", err, "user", u.ID)
-	} else if hit {
-		snapshot = &snap
-	}
-	if retryAfter, reason := refreshRefusal(snapshot, time.Now()); reason != "" {
-		writeRefreshRefusal(w, retryAfter, reason)
-		return
+	for _, c := range sel {
+		if !validCoords(c.Loc.Latitude, c.Loc.Longitude) {
+			slog.Error("refresh: refusing to scan an out-of-range location",
+				"user", u.ID, "lat", c.Loc.Latitude, "lng", c.Loc.Longitude)
+			http.Error(w, "your saved location is invalid; set it again", http.StatusInternalServerError)
+			return
+		}
 	}
 
-	args := jobs.ScanConcertsArgs{
-		UserID:      u.ID,
-		Latitude:    loc.Latitude,
-		Longitude:   loc.Longitude,
-		RadiusMiles: loc.RadiusMiles,
+	// Each city is refused or enqueued by today's rules. 202 when any was
+	// enqueued; otherwise the refusal that lifts soonest, with its reason.
+	var (
+		enqueued   int
+		failed     bool
+		soonest    *time.Time
+		soonReason string
+	)
+	for _, c := range sel {
+		var snapshot *db.ConcertSnapshot
+		if snap, hit, err := db.GetConcertSnapshot(r.Context(), h.Pool, u.ID, jobs.LocationKey(c.Loc)); err != nil {
+			// Leave snapshot nil and let the scan run: failing to read the
+			// snapshot is no reason to refuse a refresh the user asked for.
+			slog.Warn("refresh: snapshot read failed", "err", err, "user", u.ID)
+		} else if hit {
+			snapshot = &snap
+		}
+		if retryAfter, reason := refreshRefusal(snapshot, time.Now()); reason != "" {
+			if soonest == nil || retryAfter.Before(*soonest) {
+				soonest, soonReason = retryAfter, reason
+			}
+			continue
+		}
+		// Nil opts: uniqueness is declared on ScanConcertsArgs, and passing
+		// opts here would override it. A click landing while a scan is already
+		// in flight therefore dedupes into that scan and still reports
+		// refreshing — which is the honest answer to "refresh now".
+		if err := h.enqueueScan(r.Context(), u.ID, c.Loc); err != nil {
+			slog.Warn("refresh: scan enqueue failed", "err", err, "user", u.ID)
+			failed = true
+			continue
+		}
+		enqueued++
 	}
-	// Nil opts: uniqueness is declared on ScanConcertsArgs, and passing opts
-	// here would override it. A click landing while a scan is already in
-	// flight therefore dedupes into that scan and still reports refreshing —
-	// which is the honest answer to "refresh now".
-	if _, err := h.River.Insert(r.Context(), args, nil); err != nil {
-		slog.Warn("refresh: scan enqueue failed", "err", err, "user", u.ID)
+	if enqueued > 0 {
+		writeJSONStatus(w, http.StatusAccepted, refreshResponse{Refreshing: true})
+		return
+	}
+	if failed {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	writeJSONStatus(w, http.StatusAccepted, refreshResponse{Refreshing: true})
+	writeRefreshRefusal(w, soonest, soonReason)
 }
 
 // refreshRefusal decides whether a manual refresh should be turned away,

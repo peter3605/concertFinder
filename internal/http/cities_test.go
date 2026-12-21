@@ -44,6 +44,9 @@ func newCitiesEnv(t *testing.T) *citiesEnv {
 		if strings.Contains(r.URL.Query().Get("q"), "chicago") {
 			body = `[{"display_name":"Chicago, Cook County, Illinois, United States","lat":"41.8755616","lon":"-87.6244212"}]`
 		}
+		if strings.Contains(r.URL.Query().Get("q"), "nul") {
+			body = `[{"display_name":"Chi\u0000cago","lat":"41.87","lon":"-87.62"}]`
+		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 	})}
 	h := &CitiesHandler{Pool: pool, Geocoder: g}
@@ -167,6 +170,9 @@ func TestCityLabelRulesAndValidation(t *testing.T) {
 		{"bad coordinates", `{"latitude":91,"longitude":1,"radius_miles":25}`, 400},
 		{"label too long", `{"latitude":1,"longitude":1,"radius_miles":25,"label":"` + strings.Repeat("x", 61) + `"}`, 400},
 		{"unknown place", `{"query":"nowhere","radius_miles":25}`, 404},
+		{"control character in a label", `{"latitude":1,"longitude":1,"radius_miles":25,"label":"a\u0000b"}`, 400},
+		{"newline in a label", `{"latitude":1,"longitude":1,"radius_miles":25,"label":"a\nb"}`, 400},
+		{"control character in a geocoded name", `{"query":"chicago nul","radius_miles":25}`, 502},
 	} {
 		if rec := e.do(tok, "POST", "/me/cities", tc.body); rec.Code != tc.code {
 			t.Errorf("%s: %d %s, want %d", tc.name, rec.Code, rec.Body.String(), tc.code)
