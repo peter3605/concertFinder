@@ -153,9 +153,10 @@ extension SessionLifecycleTests {
     @MainActor @Test func anExpiredSessionDeletesTheFileSynchronously() async throws {
         let widget = RecordingWidget()
         let auth = Self.authController(widget: widget, api: StubURLProtocol.makeClient(tokens: StubTokenStore()))
+        try await Self.seedDisk()
         auth.handleSessionExpiry()
         #expect(widget.clears == 1, "before the first suspension, not in the follow-up task")
-        try await Self.waitForNoCachedProfile()
+        try await Self.waitForExpiryCleanup()
     }
 
     @MainActor @Test func accountDeletionDeletesTheFile() async throws {
@@ -179,20 +180,39 @@ extension SessionLifecycleTests {
 
         share.open()
         share.publish(events: [WidgetLogicTests.event("e1", day: "2099-06-01")], spotify: false, generation: share.generation)
+        try await Self.seedDisk()
         auth.handleSessionExpiry()
         #expect(store.read() == nil)
-        try await Self.waitForNoCachedProfile()
+        try await Self.waitForExpiryCleanup()
     }
 
-    /// `handleSessionExpiry()` clears the cached profile in a task the test never
-    /// awaits; wait for it so it cannot delete a later test's profile.
-    @MainActor private static func waitForNoCachedProfile(_ limit: Duration = .seconds(20)) async throws {
+    /// `handleSessionExpiry()` clears the cached profile and then, one step later, the
+    /// feed snapshot, in a task the test never awaits. Callers seed both first (`seedDisk`),
+    /// so seeing both gone can only mean the whole clear ran and cannot delete a later
+    /// test's seed.
+    @MainActor static func waitForExpiryCleanup(_ limit: Duration = .seconds(20)) async throws {
         let clock = ContinuousClock()
         let end = clock.now + limit
         while clock.now < end {
-            if (try? await CachedProfile.load()) == nil { return }
+            let profile = try? await CachedProfile.load()
+            let snapshot = await SnapshotCache.shared.load()
+            if profile == nil && snapshot == nil { return }
             try await Task.sleep(for: .milliseconds(20))
         }
-        Issue.record("the cached profile was never cleared")
+        Issue.record("the cached profile and feed snapshot were never both cleared")
+    }
+
+    /// Puts a profile and a feed snapshot on disk, leaving the stub routes as they were.
+    @MainActor static func seedDisk() async throws {
+        let routes = StubURLProtocol.routes
+        let recorded = StubURLProtocol.recorded
+        defer { StubURLProtocol.routes = routes; StubURLProtocol.recorded = recorded }
+        StubURLProtocol.routes = ["/api/me/concerts": .init(status: 200, json: """
+        {"location": {"latitude": 38.9, "longitude": -77.0, "radius_miles": 50}, "count": 0, "events": [],
+         "facets": {"genres": [], "venues": []}, "computed_at": "2099-05-30T12:00:00Z", "refreshing": false, "complete": true}
+        """)]
+        let response = try await StubURLProtocol.makeClient(tokens: StubTokenStore()).concerts(filters: .empty)
+        await SnapshotCache.shared.store(response)
+        try await CachedProfile.save(Me(id: "x", spotifyUserId: "", displayName: "X"))
     }
 }

@@ -294,11 +294,14 @@ extension SessionLifecycleTests {
         auth.widget = share
         auth.onSignOut = { saved.reset() }
         share.publish(events: [WidgetLogicTests.event("e1", day: "2099-06-01")], spotify: false, generation: share.generation)
+        try await Self.seedDisk()
+        StubURLProtocol.recorded = []
         let load = Task { await saved.load() }
         try await Self.widgetWaitUntil { StubURLProtocol.recorded.count == 1 }
         auth.handleSessionExpiry()
         #expect(store.read() == nil)
         await load.value
+        try await Self.waitForExpiryCleanup()
         #expect(store.read() == nil, "the read from before the expiry wrote the file back")
         #expect(saved.events.isEmpty)
     }
@@ -534,7 +537,9 @@ extension SessionLifecycleTests {
                             ("deletion", { await auth.accountDeleted() })] as [(String, () async -> Void)] {
             share.open()
             let before = share.generation
+            if name == "expiry" { try await Self.seedDisk() }
             await end()
+            if name == "expiry" { try await Self.waitForExpiryCleanup() }
             #expect(!share.isOpen, "\(name) left the gate open")
             #expect(share.generation > before, "\(name) did not bump the generation")
         }

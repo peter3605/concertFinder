@@ -1227,6 +1227,10 @@ struct SessionLifecycleTests {
     /// the tabs are. It is opened once, and the tabs coming back do not open
     /// it again. Nothing can load here, so "opened" shows as the banner.
     @Test @MainActor func aKeySetBeforeTheTabsAppearIsOpenedOnce() async throws {
+        // The feed starts from the snapshot on disk, which every test that loads
+        // a feed writes and some leave behind. With `evt-1` in it the show is
+        // held, opens at once and no banner is raised.
+        await SnapshotCache.shared.clear()
         let container = try Self.offlineContainer()
         container.pendingEventKey = "evt-1"
 

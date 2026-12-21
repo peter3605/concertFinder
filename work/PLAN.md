@@ -58,7 +58,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 |---|---|---|---|
 | CF-B46 | Add an iOS widget for the next saved show | CF-B43c | done |
 | CF-B46b | Widget tests wait for what they assert (three sleeps, `CF-B46-review.md` round 3) | CF-B46 | done |
-| CF-B43d | Two iOS test races: the deep-link test that fails on CI and locally, and the widget expiry tests' wait | CF-B46b | in progress |
+| CF-B43d | Two iOS test races: the deep-link test that fails on CI and locally, and the widget expiry tests' wait | CF-B46b | done |
 | CF-B47 | Let an account follow more than one city | | todo |
 | CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | todo |
 
