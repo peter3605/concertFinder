@@ -119,7 +119,25 @@ export type Event = {
   // that differs shows its own label.
   status?: string;
   rescheduled_from?: string;
+  // Only on a feed asked for with cities: which of the cities read found this
+  // show ("home" or a city id).
+  city_ids?: string[];
 };
+
+// An extra city (GET/POST /api/me/cities). The home city is not one of these.
+export type City = {
+  id: string;
+  label: string;
+  latitude: number;
+  longitude: number;
+  radius_miles: number;
+};
+
+export type CitiesResponse = { available: boolean; max: number; cities: City[] };
+
+// What the feed is showing when the account has extra cities: everything, the
+// home city ('home'), or one city by id.
+export type CitySelection = 'all' | 'home' | string;
 
 export type Location = {
   latitude: number;
@@ -159,6 +177,15 @@ export type ConcertsResponse = {
   // An account with no Spotify identity and no artist or genre picks: there
   // is nothing to scan, so no scan was queued. Onboarding handles it.
   needs_picks?: boolean;
+  // With cities=all or city=<id>: one entry per scan behind the response.
+  cities?: {
+    id: string;
+    computed_at?: string;
+    refreshing: boolean;
+    complete: boolean;
+    retry_after?: string;
+    label?: string;
+  }[];
 };
 
 // GET /api/discover — the signed-out "popular shows near you" list. Same

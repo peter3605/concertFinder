@@ -1,0 +1,30 @@
+# CF-B47c review report
+
+Verdict: PASS
+Summary: The site gets an "Other cities" card (list, Remove, add by search and radius, one message per refusal) and an All / Home / city choice on the feed, and refresh sends the same parameter. The feed request does not change unless the account has cities. The change is small and follows the spec and the code around it. The orchestrator's tester items 2 and 4 are both real and cheap to fix. I agree with a fix round for them, but they are two Should fix findings, not blockers, so by the skill's rules the verdict is PASS.
+
+Findings:
+- [Should fix] web/src/hooks/use-concerts.ts:143: A poll redraws the page only when top-level `computed_at` changes or `refreshing` ends. With `cities=all`, top-level `computed_at` is the oldest snapshot (spec "Feed", concerts.go `summarize`). So a city that finishes before the one holding the oldest stamp is not drawn until every scan ends or polling stops. Nothing is lost, but it can show up a whole scan late. The brief says "per the top-level fields as today", so the implementer followed the brief. Fix: add `cities?: { id: string; computed_at?: string; refreshing: boolean; complete: boolean; retry_after?: string; label?: string }[]` to `ConcertsResponse` in web/src/lib/types.ts. In the hook, replace `computed_at` with a stamp function, `stamp(d) = d.computed_at + '|' + (d.cities ?? []).map(c => c.id + '@' + (c.computed_at ?? '')).join(',')`. Use it for the comparison at line 143 and for setting `lastComputedAt` at lines 145 and 216. The server's snapshot cache key uses the same per-city stamps (concerts.go:403). Without cities the stamp has nothing after the '|', so home-only behaviour does not change.
+- [Should fix] web/src/hooks/use-concerts.ts:40 and web/src/pages/concerts.tsx:79: Suppose a city is removed in another tab or on the phone while this page has it selected. The next feed read is 404 and runs the whole error backoff. Then the page shows "Error: HTTP 404", or, when it is polling, quietly stops. Refresh says "Couldn't start a refresh." The user can still click "All", because the choice bar stays on screen, but nothing tells them to, and the removed city stays listed. Fix: (a) Return `status` on the error `FetchResult` from `fetchFeed`. (b) Add an `onCityGone?: () => void` option to `useConcerts`. When a read with a non-empty `cityParam` answers 404, call it, set no error, and schedule no retry. (c) In concerts.tsx, move the GET /me/cities effect into a `loadCities()` callback. Pass `onCityGone={() => { setSelection('all'); void loadCities(); }}`. When `requestRefresh` gets a 404, call the same function. `effectiveSelection` already falls back to 'all' once the list arrives, and the change in `cityParam` refetches the feed.
+- [Note] web/src/pages/concerts.tsx:148: Spotify accounts now send GET /me/cities, and their first feed read waits for it. The wait runs alongside GET /me/location, so it costs the longer of the two requests, not both. The brief says Spotify accounts' "requests ... exactly as today", and the implementer reported this deviation. If the orchestrator wants the brief kept to the letter, skipping the fetch when `spotify` is true (set `citiesKnown` straight away) is one line, and it fits naturally into the fix round.
+- [Note] web/src/pages/concerts.tsx:153: If GET /me/cities fails, an account that has cities gets the home-only feed and no card until reload. That is the safe direction: it sends the old request and spends nothing extra.
+- [Note] other-cities.tsx: The radius limits (1..500) and the 429 Retry-After in seconds match the server (location.go:152, cities.go:191). The 404, 409 and 403 bodies match cities.go. A DELETE answered 404 counts as removed, which is right.
+- [Note] privacy.tsx:75: The sentence is accurate. A disconnected Spotify account keeps `spotify_user_id`, so "an account without Spotify" is the right scope. It is a draft for Peter's after-merge read.
+
+Invariants checked: CFI-1, CFI-2 (city labels come from the geocoder, nothing from Spotify), CFI-3 (no server or API change), CFI-5 (client only, no new admin surface), CFI-6 (nothing logged), CFI-11 (no new setting). All hold.
+For the orchestrator: If you run the fix round, give it both Should fix items, and the optional Spotify skip from the first Note if you want the brief kept to the letter. The site still has no test runner, so the fix can only be checked by reading the code.
+
+## Round 2 (after fix round 1)
+
+Verdict: PASS
+Summary: All three items in "## Changes" are built as described. Nothing else changed. No new findings.
+
+Earlier findings:
+- Poll redraw (Should fix 1): fixed. `stamp()` in use-concerts.ts covers the first load, the poll comparison and the stored stamp. The field names match `feedCityDTO` (`id`, `computed_at` omitempty). Without cities the suffix is empty, so the old comparison is unchanged.
+- 404 on a chosen city (Should fix 2): fixed. `cityGone` fires only for a 404 on a `city=` read, first fetch or poll. It sets no error, sets `wantsPoll = false` and schedules nothing. On the page, `cityGone()` sets "All" and calls `loadCities()`, and refresh does the same. The change in `cityParam` cancels the old generation and refetches. No loop: "All" sends `cities=all` or the plain request, and on the server neither can answer 404 (concerts.go:341/349 cover only `city=<id>`). The implementer limited the 404 handling to `city=` and reported it. That limit is correct.
+- Spotify accounts request GET /me/cities (Note 1): fixed. The effect sets `citiesKnown` without sending the request when `spotify` is true, and the feed waits only while auth is loading. Spotify accounts again send exactly today's requests.
+- Failed GET /me/cities (Note 2): unchanged. It falls back to a home-only feed, which is safe.
+- [Note] use-concerts.ts:155: suppose the very first read is a 404 for `city=`. The state stays 'loading' until the refetch with the new `cityParam` answers. That takes one round trip. Acceptable.
+
+Invariants checked: CFI-1, CFI-2, CFI-3, CFI-5, CFI-6, CFI-11. All hold.
+For the orchestrator: none

@@ -61,8 +61,8 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B43d | Two iOS test races: the deep-link test that fails on CI and locally, and the widget expiry tests' wait | CF-B46b | done |
 | CF-B47a | More than one city: storage, routes, nightly scans, digest, send lock, janitor | | done |
 | CF-B47b | More than one city: the feed and refresh across cities | CF-B47a | done |
-| CF-B47c | More than one city: site | CF-B47b | in progress |
-| CF-B47d | More than one city: iOS | CF-B47b | todo |
+| CF-B47c | More than one city: site | CF-B47b | done |
+| CF-B47d | More than one city: iOS | CF-B47b | in progress |
 | CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | todo |
 
 ## Merging in pieces

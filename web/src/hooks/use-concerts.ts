@@ -21,10 +21,18 @@ type State =
 // property of the view it is replacing.
 type FetchResult =
   | { kind: 'loaded'; data: ConcertsResponse }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string; status?: number };
 
-function buildQuery(f: FiltersState): string {
-  const q = new URLSearchParams();
+// What a poll compares to decide whether to redraw: the top-level stamp (the
+// oldest city's, with cities=all) plus every city's own, so a city that
+// finishes before the oldest one is drawn when it lands. Without cities there
+// is nothing after the bar and it is the old comparison.
+function stamp(d: ConcertsResponse): string {
+  return `${d.computed_at ?? ''}|${(d.cities ?? []).map((c) => `${c.id}@${c.computed_at ?? ''}`).join(',')}`;
+}
+
+function buildQuery(f: FiltersState, cityParam: string): string {
+  const q = new URLSearchParams(cityParam);
   if (f.genre) q.set('genre', f.genre);
   if (f.venue) q.set('venue', f.venue);
   if (f.dateFrom) q.set('date_from', f.dateFrom);
@@ -37,7 +45,7 @@ function buildQuery(f: FiltersState): string {
 async function fetchFeed(endpoint: string, query: string): Promise<FetchResult> {
   try {
     const r = await apiFetch(`${endpoint}${query}`);
-    if (!r.ok) return { kind: 'error', message: `HTTP ${r.status}` };
+    if (!r.ok) return { kind: 'error', message: `HTTP ${r.status}`, status: r.status };
     return { kind: 'loaded', data: (await r.json()) as ConcertsResponse };
   } catch (e) {
     return { kind: 'error', message: e instanceof Error ? e.message : String(e) };
@@ -72,6 +80,13 @@ type Options = {
   endpoint?: string;
   reloadToken?: number;
   enabled?: boolean;
+  // 'cities=all' or 'city=<id>', or '' for the plain home-only request. Only
+  // the caller knows whether the account has extra cities, so nothing is sent
+  // unless it says so.
+  cityParam?: string;
+  // Called when a read for one chosen city (city=<id>) answers 404: the city
+  // was removed elsewhere. No error is shown and nothing is retried.
+  onCityGone?: () => void;
 };
 
 // useConcerts owns the feed fetch + polling logic. Consumers get the
@@ -81,6 +96,9 @@ export function useConcerts(filters: FiltersState, opts: Options = {}) {
   const endpoint = opts.endpoint ?? '/api/me/concerts';
   const reloadToken = opts.reloadToken ?? 0;
   const enabled = opts.enabled ?? true;
+  const cityParam = opts.cityParam ?? '';
+  const onCityGone = useRef(opts.onCityGone);
+  onCityGone.current = opts.onCityGone;
   const [state, setState] = useState<State>({ kind: 'loading' });
   // Surfaced to the user when an optimistic action is rolled back. Without
   // it a star that silently un-stars itself reads as a broken app rather
@@ -103,10 +121,12 @@ export function useConcerts(filters: FiltersState, opts: Options = {}) {
     // Only the very first load has nothing to show. Every later one keeps the
     // previous response on screen and flags it stale.
     setState((prev) => (prev.kind === 'loaded' ? { ...prev, stale: true } : { kind: 'loading' }));
-    const q = buildQuery(filters);
+    const q = buildQuery(filters, cityParam);
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     reloadToken;
-    let lastComputedAt: string | undefined;
+    let lastStamp: string | undefined;
+    const cityGone = (r: FetchResult) =>
+      r.kind === 'error' && r.status === 404 && cityParam.startsWith('city=');
     let polls = 0;
     let consecutiveErrors = 0;
     // Once we've shown real data, a later failure must not replace it with
@@ -132,12 +152,19 @@ export function useConcerts(filters: FiltersState, opts: Options = {}) {
         const next = await fetchFeed(endpoint, q);
         if (myGen !== generation.current) return;
 
+        if (cityGone(next)) {
+          wantsPoll = false;
+          setState((prev) => (prev.kind === 'loaded' ? { ...prev, stale: false } : prev));
+          onCityGone.current?.();
+          return;
+        }
+
         if (next.kind === 'loaded') {
           consecutiveErrors = 0;
           haveData = true;
-          if (next.data.computed_at !== lastComputedAt || !next.data.refreshing) {
+          if (stamp(next.data) !== lastStamp || !next.data.refreshing) {
             setState({ ...next, stale: false });
-            lastComputedAt = next.data.computed_at;
+            lastStamp = stamp(next.data);
           }
           if (next.data.refreshing) {
             if (++polls < MAX_REFRESH_POLLS) {
@@ -208,8 +235,13 @@ export function useConcerts(filters: FiltersState, opts: Options = {}) {
       if (initial.kind === 'loaded') {
         haveData = true;
         setState({ ...initial, stale: false });
-        lastComputedAt = initial.data.computed_at;
+        lastStamp = stamp(initial.data);
         if (initial.data.refreshing) schedulePoll(REFRESH_POLL_INTERVAL_MS);
+        return;
+      }
+      if (cityGone(initial)) {
+        setState((prev) => (prev.kind === 'loaded' ? { ...prev, stale: false } : prev));
+        onCityGone.current?.();
         return;
       }
       // The first fetch of this generation failed. Anything already on screen
@@ -239,6 +271,7 @@ export function useConcerts(filters: FiltersState, opts: Options = {}) {
     endpoint,
     enabled,
     reloadToken,
+    cityParam,
     filters.genre,
     filters.venue,
     filters.dateFrom,

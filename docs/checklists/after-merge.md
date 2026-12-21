@@ -80,3 +80,6 @@ In this order. If 1.1.0 is still in review, wait for it first.
 - [ ] CF-B46: on a phone with 1.3.0, add the small, medium and Lock Screen widgets. Good: the next saved show, the right day
   count, and a tap opens that show. Check the medium widget in dark and tinted mode (no Spotify logo when tinted). Sign out:
   the widgets say "Sign in".
+- [ ] CF-B47 (before or at merge): read the privacy sentence on the site and in the app (up to three places). It is a draft.
+- [ ] CF-B47: on a test account without Spotify, add two cities on the site. Good: "All" shows shows from every city with no
+  duplicates, each city alone shows its own, removing one takes its shows away. The next weekly digest covers all three.

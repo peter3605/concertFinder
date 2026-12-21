@@ -12,7 +12,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B47c, implementing
+- Current task: CF-B47d, implementing
 - Fix round: 0
 
 ## Merge pieces
@@ -43,6 +43,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B43d: passed after 1 round. The deep-link test failed because an earlier test left the show in the on-disk feed snapshot (reproduced by the tester); expiry tests now wait for both files to go.
 - CF-B47a: passed after 1 round (1019 Go tests). Two should-fix items carried into CF-B47b.
 - CF-B47b: passed after 1 round (1036 Go, 218 iOS tests).
+- CF-B47c: passed after 1 round (site, checked by reading; no test runner).
 
 ## Decisions and plan changes
 
