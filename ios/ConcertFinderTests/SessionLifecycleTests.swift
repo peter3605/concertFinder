@@ -1242,7 +1242,7 @@ struct SessionLifecycleTests {
             window.rootViewController = nil
         }
 
-        try await showTabs(for: .seconds(20)) { container.pendingEventKey == nil }
+        try await showTabs(for: .seconds(20)) { container.pendingEventKey == nil && container.feed.missingDeepLinkEvent }
         #expect(container.pendingEventKey == nil)
         #expect(container.feed.missingDeepLinkEvent, "the tap was tried")
 
@@ -1331,7 +1331,7 @@ struct SessionLifecycleTests {
         container.pendingEventKey = "evt-2"
 
         let window = Self.tabs(container)
-        try await Self.waitUntil { container.pendingEventKey == nil }
+        try await Self.waitUntil { container.pendingEventKey == nil && (container.feed.path.count == 1 || container.feed.missingDeepLinkEvent) }
         window.isHidden = true
         window.rootViewController = nil
         await SnapshotCache.shared.clear()
