@@ -28,6 +28,11 @@ is a decision; the orchestrator does not reopen it.
 - **2026-12-21, from CF-B45a: groom a story?** A show whose Ticketmaster listings are all canceled still reads as on when
   a row found on an artist's own site sits beside it (feed and share page). Assumed: left as it is.
 
+- **2026-12-21, CF-B47, decided, reversible: extra cities only for accounts without Spotify.** A Spotify profile costs
+  ~200 Ticketmaster calls per extra city, and the per-user cap of 700 (a cold scan of 400 plus one location change) has no
+  room for a third city. Caps are yours, so Spotify accounts keep one city; picks-only and genre-only accounts may add two.
+  `docs/decisions/0003-extra-cities-without-spotify.md`. To change it: raise the cap, or allow one extra city for Spotify accounts.
+
 ## Blocked tasks
 
 - **CF-B44, on-sale reminders.** Not started: it builds on CF-B42a's alerts, which are blocked (below). Decision 0002 already

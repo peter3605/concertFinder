@@ -795,6 +795,14 @@ func (w *SendDigestWorker) Work(ctx context.Context, job *river.Job[SendDigestAr
 	if user.Email == "" || !user.DigestOptIn {
 		return nil // opted out or no email — silent no-op
 	}
+	// Under the per-(user, channel) send lock, so a digest and an instant
+	// alert (one channel, two triggers) cannot both send a key (CF-B47a).
+	return db.WithSendLock(ctx, w.Pool, user.ID, db.ChannelEmail, func(ctx context.Context) error {
+		return w.digest(ctx, user)
+	})
+}
+
+func (w *SendDigestWorker) digest(ctx context.Context, user db.User) error {
 	// Load the user's current snapshot (their canonical location). Digest
 	// covers the location the user actually browses; multi-location users
 	// get one digest for their most-recently-set location.
@@ -818,24 +826,74 @@ func (w *SendDigestWorker) Work(ctx context.Context, job *river.Job[SendDigestAr
 	} else {
 		slog.Info("digest: user has no saved location, using server default", "user", user.ID)
 	}
-	locKey := LocationKey(target)
-	snap, hit, err := db.GetConcertSnapshot(ctx, w.Pool, user.ID, locKey)
-	if err != nil || !hit {
+	// Every city the account may use (home, plus extras for an account without
+	// Spotify), each by its own snapshot. A city with no snapshot yet is
+	// skipped; with none at all there is nothing to send.
+	locKeys := []string{LocationKey(target)}
+	if user.CitiesAvailable() {
+		cities, err := db.ListUserCities(ctx, w.Pool, user.ID)
+		if err != nil {
+			return err
+		}
+		for _, c := range cities {
+			locKeys = append(locKeys, LocationKey(concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles}))
+		}
+	}
+	var (
+		dedupKeys []string
+		seenKey   = map[string]bool{}
+		refs      = concerts.ArtistRefs{}
+		seenLoc   = map[string]bool{}
+		snapshots int
+	)
+	for _, locKey := range locKeys {
+		if seenLoc[locKey] {
+			continue // a city at the home place is the same snapshot
+		}
+		seenLoc[locKey] = true
+		snap, hit, err := db.GetConcertSnapshot(ctx, w.Pool, user.ID, locKey)
+		if err != nil {
+			if len(locKeys) == 1 {
+				return nil
+			}
+			return err
+		}
+		if !hit {
+			continue
+		}
+		snapshots++
+		for _, k := range snap.DedupKeys {
+			if !seenKey[k] {
+				seenKey[k] = true
+				dedupKeys = append(dedupKeys, k)
+			}
+		}
+		r, err := concerts.DecodeArtistRefs(snap.ArtistRefs)
+		if err != nil {
+			return err
+		}
+		for k, v := range r {
+			if _, ok := refs[k]; !ok {
+				refs[k] = v
+			}
+		}
+	}
+	if snapshots == 0 {
 		return nil
 	}
-	// Post-normalization: snapshot holds dedup_keys; join against the
+	// Post-normalization: snapshots hold dedup_keys; join against the
 	// shared concerts table to get full bodies.
-	blobs, err := db.GetConcertsByDedupKeys(ctx, w.Pool, snap.DedupKeys)
+	blobs, err := db.GetConcertsByDedupKeys(ctx, w.Pool, dedupKeys)
 	if err != nil {
 		return err
 	}
-	all, err := concerts.AssembleByKey(snap.DedupKeys, blobs)
+	all, err := concerts.AssembleByKey(dedupKeys, blobs)
 	if err != nil {
 		return err
 	}
-	refs, err := concerts.DecodeArtistRefs(snap.ArtistRefs)
-	if err != nil {
-		return err
+	if snapshots > 1 {
+		// One snapshot is already in date order; a union is not.
+		sort.SliceStable(all, func(i, j int) bool { return all[i].Date.Before(all[j].Date) })
 	}
 	concerts.ApplyArtistRefs(all, refs)
 	// First-ever digest caps at 60 days out so we don't dump an entire tour
@@ -961,8 +1019,17 @@ func (w *SendInstantNotifyWorker) Work(ctx context.Context, job *river.Job[SendI
 	if user.Email == "" || !user.InstantNotifyOptIn {
 		return nil // opted out between enqueue and run
 	}
+	// The unsent filter, the send and the record run under one lock, so two
+	// jobs holding the same key (two cities' scans found one show) send it
+	// once (CF-B47a, CFI-7). Shared with the digest: one channel.
+	return db.WithSendLock(ctx, w.Pool, user.ID, db.ChannelEmail, func(ctx context.Context) error {
+		return w.send(ctx, user, job.Args.DedupKeys)
+	})
+}
+
+func (w *SendInstantNotifyWorker) send(ctx context.Context, user db.User, dedupKeys []string) error {
 	// Filter out anything already sent (idempotent under retry).
-	unsent, err := db.FilterUnsentDedupKeys(ctx, w.Pool, user.ID, db.ChannelEmail, job.Args.DedupKeys)
+	unsent, err := db.FilterUnsentDedupKeys(ctx, w.Pool, user.ID, db.ChannelEmail, dedupKeys)
 	if err != nil {
 		return err
 	}
@@ -978,7 +1045,7 @@ func (w *SendInstantNotifyWorker) Work(ctx context.Context, job *river.Job[SendI
 	// randomizes map iteration, and AssembleByKey preserves whatever order
 	// it's handed, so this used to produce emails listing shows at random.
 	keys := make([]string, 0, len(unsent))
-	for _, k := range job.Args.DedupKeys {
+	for _, k := range dedupKeys {
 		if _, ok := unsent[k]; ok {
 			keys = append(keys, k)
 		}
@@ -1128,6 +1195,21 @@ func (w *JanitorWorker) pruneStaleSnapshots(ctx context.Context) (int64, error) 
 			}),
 		})
 	}
+	// Every extra city of an account that may use them is kept too (CF-B47a).
+	// One that may not (a Spotify account's) is not: its snapshot is neither
+	// read nor refreshed, and keeping it would hold the row forever. The trap
+	// is the reverse: leaving cities out here ages out a current city's
+	// snapshot after 30 days, and the next read finds nothing.
+	cities, err := db.ListUsableUserCities(ctx, w.Pool)
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range cities {
+		keep = append(keep, db.CurrentLocationKey{
+			UserID:      c.UserID,
+			LocationKey: LocationKey(concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles}),
+		})
+	}
 	return db.PruneStaleSnapshots(ctx, w.Pool, keep, 30)
 }
 
@@ -1198,7 +1280,7 @@ func (w *FanoutScanConcertsWorker) Work(ctx context.Context, _ *river.Job[Fanout
 	// (CF-30), so they are not queued: each such job would take a worker slot
 	// to discover that.
 	const q = `
-SELECT DISTINCT s.user_id, ul.latitude, ul.longitude, ul.radius_miles
+SELECT DISTINCT s.user_id, ul.latitude, ul.longitude, ul.radius_miles, COALESCE(u.spotify_user_id, '') = ''
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 LEFT JOIN user_locations ul ON ul.user_id = s.user_id
@@ -1217,27 +1299,66 @@ WHERE s.last_seen_at > now() - interval '14 days'
 		lat    *float64
 		lng    *float64
 		radius *int
+		// noSpotify marks an account that may keep extra cities (CF-B47a).
+		noSpotify bool
 	}
 	var targets []target
 	for rows.Next() {
 		var t target
-		if err := rows.Scan(&t.id, &t.lat, &t.lng, &t.radius); err != nil {
+		if err := rows.Scan(&t.id, &t.lat, &t.lng, &t.radius, &t.noSpotify); err != nil {
 			return err
 		}
 		targets = append(targets, t)
 	}
-	slog.Info("fanout: scanning concerts", "count", len(targets))
-	for i, t := range targets {
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	// One scan per place an account may use: home, and for an account without
+	// Spotify its extra cities (docs/specs/cities.md). A Spotify account's
+	// cities rows are ignored: the cost reason is in decision 0003. Each is an
+	// ordinary scan, spending the same per-user and account quota.
+	extra := map[uuid.UUID][]db.UserCity{}
+	if cs, err := db.ListAllUserCities(ctx, w.Pool); err != nil {
+		slog.Warn("fanout: listing extra cities failed; scanning home only", "err", err)
+	} else {
+		for _, c := range cs {
+			extra[c.UserID] = append(extra[c.UserID], c)
+		}
+	}
+	type scan struct {
+		id       uuid.UUID
+		lat, lng float64
+		radius   int
+	}
+	var scans []scan
+	for _, t := range targets {
 		lat, lng, radius := w.Fallback.Latitude, w.Fallback.Longitude, w.Fallback.RadiusMiles
 		if t.lat != nil && t.lng != nil && t.radius != nil {
 			lat, lng, radius = *t.lat, *t.lng, *t.radius
 		}
-		args := ScanConcertsArgs{UserID: t.id, Latitude: lat, Longitude: lng, RadiusMiles: radius}
+		scans = append(scans, scan{t.id, lat, lng, radius})
+		if !t.noSpotify {
+			continue
+		}
+		seen := map[string]bool{LocationKey(concerts.Location{Latitude: lat, Longitude: lng, RadiusMiles: radius}): true}
+		for _, c := range extra[t.id] {
+			k := LocationKey(concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles})
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			scans = append(scans, scan{t.id, c.Latitude, c.Longitude, c.RadiusMiles})
+		}
+	}
+	slog.Info("fanout: scanning concerts", "count", len(scans), "users", len(targets))
+	for i, t := range scans {
+		args := ScanConcertsArgs{UserID: t.id, Latitude: t.lat, Longitude: t.lng, RadiusMiles: t.radius}
 		// Spread the batch across SpreadWindow so N users don't all hit
 		// MB + Nominatim + TM in the same second.
 		offset := time.Duration(0)
-		if len(targets) > 1 {
-			offset = SpreadWindow * time.Duration(i) / time.Duration(len(targets))
+		if len(scans) > 1 {
+			offset = SpreadWindow * time.Duration(i) / time.Duration(len(scans))
 		}
 		if _, err := w.Client.Insert(ctx, args, &river.InsertOpts{
 			ScheduledAt: time.Now().Add(offset),

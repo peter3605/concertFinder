@@ -179,6 +179,7 @@ func main() {
 		concertsH    *webhttp.ConcertsHandler
 		affinityH    *webhttp.AffinityHandler
 		locationH    *webhttp.LocationHandler
+		citiesH      *webhttp.CitiesHandler
 		savedH       *webhttp.SavedConcertsHandler
 		accountH     *webhttp.AccountHandler
 		subscribedH  *webhttp.SubscribedArtistsHandler
@@ -292,6 +293,18 @@ func main() {
 				)
 			}
 		}
+		// A send holds one pooled connection for the send lock (db.WithSendLock)
+		// and fn takes a second, so five workers all sending to one user can
+		// hold ten. Below that every connection can be a waiter's and the
+		// holder's own queries block until its job times out.
+		const sendLockWorkers = 5 // MaxWorkers of the default queue
+		if need := 2 * sendLockWorkers; cfg.DBMaxConns > 0 && cfg.DBMaxConns < need {
+			logger.Warn("DB_MAX_CONNS is too small for the send lock; waiting sends can starve the one that holds it",
+				"db_max_conns", cfg.DBMaxConns,
+				"needed", need,
+				"why", "each waiting send holds a connection and the holder needs another")
+		}
+
 		// A cap below the cost of a COLD scan means a new user can never cover
 		// their own profile: the scan runs out of quota partway and reports
 		// itself incomplete. Measured against artists x CallsPerArtistColdScan
@@ -396,6 +409,7 @@ func main() {
 			Geocoder:         geocoder,
 			FallbackLocation: fallbackLoc,
 		}
+		citiesH = &webhttp.CitiesHandler{Pool: pool, Geocoder: geocoder}
 
 		// Factory returning a fresh SearchDeps for each scan job. TM +
 		// fallback are all safe to share across concurrent jobs (their
@@ -910,6 +924,9 @@ func main() {
 			r.Post("/concerts/refresh", concertsH.Refresh)
 			r.Get("/location", locationH.Get)
 			r.Put("/location", locationH.Put)
+			r.Get("/cities", citiesH.List)
+			r.Post("/cities", citiesH.Post)
+			r.Delete("/cities/{id}", citiesH.Delete)
 			r.Get("/saved-concerts", savedH.List)
 			r.Post("/saved-concerts", savedH.Post)
 			r.Delete("/saved-concerts/{dedupKey}", savedH.Delete)

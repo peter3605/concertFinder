@@ -383,6 +383,25 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   home and work would spend the allowance twice every morning and be locked out
   by lunchtime. Count and insert are one statement so two tabs cannot straddle
   the check.
+- **Extra cities (CF-B47, `docs/specs/cities.md`, decision 0003) belong to accounts
+  without a Spotify identity, and the rule is `db.User.CitiesAvailable`.** Each
+  extra city is a full scan at its own location, ~200 Ticketmaster calls for a
+  Spotify profile against a 700 cap that already holds a cold scan plus one
+  location change; two cities do not fit, and caps are not ours to raise. A
+  picks-only account costs at most ~30 calls per city for artist picks and ~15 for genre picks (5 genres × 3 pages). `user_cities` (migration 0035)
+  holds at most `db.MaxExtraCities` (2), counted inside `db.AddUserCity` under a
+  per-user advisory lock. A Spotify account's rows (connected or not) are listed
+  and deletable but never scanned, digested or kept: the fanout, the digest and
+  the janitor all skip them. Three things are easy to undo. **The send lock:** two
+  cities can find one show in the same minute and enqueue two jobs, and
+  "record after send" alone lets the second read the ledger first, so the unsent
+  filter, the send and the record run inside `db.WithSendLock` per (user,
+  channel) for the digest, instant notify (one email channel) and push, and a new
+  sender must too. **The janitor:** `pruneStaleSnapshots` must keep every usable
+  city's key or a current city's snapshot ages out at 30 days and the next read
+  finds nothing, silently. **Delete:** `db.DeleteUserCity` removes the city's
+  snapshot unless home or another city shares the key.
+
 - **The artist-site fetcher follows URLs from a user-editable wiki, so it is
   guarded at the dialer.** MusicBrainz "official homepage" relationships are
   attacker-supplyable, and `fallback.Fetcher` caches what it retrieves.

@@ -1,0 +1,20 @@
+{
+  "available": true,
+  "max": 2,
+  "cities": [
+    {
+      "id": "5b1f4e0a-8c1d-4f7e-9a53-0d2f6e7b1c41",
+      "label": "Chicago, Cook County, Illinois, United States",
+      "latitude": 41.88,
+      "longitude": -87.63,
+      "radius_miles": 40
+    },
+    {
+      "id": "c3a7d9b2-1e64-4a08-b5f3-7e92a1d04c68",
+      "label": "Los Angeles",
+      "latitude": 34.05,
+      "longitude": -118.24,
+      "radius_miles": 25
+    }
+  ]
+}

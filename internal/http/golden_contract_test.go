@@ -67,6 +67,8 @@ func TestGoldenFixtures(t *testing.T) {
 		{"site-info", goldenSiteInfo(t)},
 		// CF-B43: canceled, postponed and rescheduled shows; status is absent when normal.
 		{"show-status", goldenShowStatus()},
+		// CF-B47: GET /me/cities.
+		{"cities-list", goldenCitiesList()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Indented and newline-terminated so a diff on failure is
@@ -447,4 +449,15 @@ func goldenSiteInfo(t *testing.T) json.RawMessage {
 		t.Fatalf("site-info: status %d", rec.Code)
 	}
 	return json.RawMessage(bytes.TrimSpace(rec.Body.Bytes()))
+}
+
+func goldenCitiesList() citiesResponse {
+	return citiesResponse{
+		Available: true,
+		Max:       db.MaxExtraCities,
+		Cities: []cityDTO{
+			{ID: "5b1f4e0a-8c1d-4f7e-9a53-0d2f6e7b1c41", Label: "Chicago, Cook County, Illinois, United States", Latitude: 41.88, Longitude: -87.63, RadiusMiles: 40},
+			{ID: "c3a7d9b2-1e64-4a08-b5f3-7e92a1d04c68", Label: "Los Angeles", Latitude: 34.05, Longitude: -118.24, RadiusMiles: 25},
+		},
+	}
 }

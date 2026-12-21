@@ -216,3 +216,9 @@ func UpdateRefreshToken(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, c
 
 // ErrNoRows exposes pgx's sentinel without leaking the driver import.
 var ErrNoRows = pgx.ErrNoRows
+
+// CitiesAvailable reports whether this account may keep extra cities: only one
+// with no Spotify identity, connected or not (docs/decisions/0003). The one
+// place the rule is written in Go; the SQL that needs it (the nightly fanout,
+// the janitor) tests that the column is NULL or empty.
+func (u User) CitiesAvailable() bool { return u.SpotifyUserID == "" }

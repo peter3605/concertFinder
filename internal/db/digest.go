@@ -85,3 +85,27 @@ ON CONFLICT (user_id, dedup_key, channel) DO NOTHING
 	_, err := pool.Exec(ctx, q, userID, string(ch), dedupKeys)
 	return err
 }
+
+// WithSendLock runs fn while holding a lock for (user, channel), so two jobs
+// that hold the same key cannot both pass the unsent filter, both send, and
+// both record (CF-B47a, CFI-7). Before extra cities this could not happen
+// often: one scan found a show once. Two cities' scans can find the same show
+// in the same minute and enqueue two jobs for it, and "recorded after the
+// send" alone lets the second job read the ledger before the first writes it.
+//
+// The lock is a transaction-scoped advisory lock on a connection of its own,
+// held across the send, which is the point: the second job waits, then finds
+// the key recorded. Released when the function returns, or if the process dies
+// (the connection closes). fn does its reads and writes through the pool as
+// before; it is a second connection, and must not take this lock again.
+func WithSendLock(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, ch Channel, fn func(ctx context.Context) error) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('send:' || $1::text || ':' || $2::text, 0))`, userID, string(ch)); err != nil {
+		return err
+	}
+	return fn(ctx)
+}
