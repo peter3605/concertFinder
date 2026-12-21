@@ -12,7 +12,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B42a, spec and brief to write
+- Current task: CF-B43, spec to write
 - Fix round: 0
 
 ## Merge pieces
@@ -29,13 +29,18 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B40: passed after 1 fix round (two lines of text and a test name).
 - CF-B41: passed first time, after one BLOCKED answer (tokens in the build tree).
 
+- CF-B42a: BLOCKED after 2 fix rounds, code in stash 85d4514f; holds up B42b, B42c and B44. See `BLOCKED.md`.
+
 ## Decisions and plan changes
 
+- To fold into CF-B43a (server): `statsTestPool` in `internal/concerts/fallback_stats_test.go` never calls
+  `db.Migrate`, so the package can fail at random on an empty database (from CF-B40; `work/reports/CF-B42a-test.md`).
 - `origin/main` checked 2026-12-21: nothing the loop's branch lacks.
 - CF-B38 split into CF-B38a (server and site) and CF-B38b (iOS). Spec: `docs/specs/invite-requests.md`.
 - iOS baseline before the first app task: `== ios checks passed` (104 tests).
 - Slow checks: the two full scripts run side by side where a task needs both (`docs/conventions.md`, Tests).
 - CF-B40 goes ahead: songkick.com said on 2026-12-21 that it cannot process new API key applications.
 - One agent at a time, `Explore` included: a second one beside the tester is what met the governor's limit.
-- To fold into CF-B42a (server): the two comment-only "Should fix" items in `work/reports/CF-B40-review.md`.
+- In the CF-B42a stash: the two comment-only "Should fix" items in `work/reports/CF-B40-review.md`.
 - `scripts/ios-test.sh` wrote two of the shell's tokens into the git-ignored `ios/build` (found by `check-release-ready.sh`, CF-B41). Nothing reached git or `.loop`. Folder deleted; the script now scrubs its environment.
+- CF-B42 split into a (server), b (site), c (app). Decision 0001, spec `docs/specs/pick-alerts.md`.

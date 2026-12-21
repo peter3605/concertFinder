@@ -42,7 +42,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| CF-B42a | Alerts for picks: server, and what counts as already known | | in progress |
+| CF-B42a | Alerts for picks: server, and what counts as already known | | blocked |
 | CF-B42b | Alerts for picks: site | CF-B42a | todo |
 | CF-B42c | Alerts for picks: app | CF-B42a | todo |
 | CF-B43 | Show when a concert is canceled, postponed or rescheduled | | todo |
