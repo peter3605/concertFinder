@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -26,6 +27,14 @@ type ConcertRow struct {
 	Status     string    // "canceled" | "postponed" | "rescheduled" | ""
 	AsOf       time.Time // zero = oldest, and always overwritten by a dated answer
 	TMEventIDs []string
+	// EventKey is concerts.EventKey of the show, stored so the public page can
+	// find it (CF-B45a). Empty stores nothing and keeps what the row has.
+	EventKey string
+	// TMLineup is the attraction names of the listings merged into the row. The
+	// newest answer replaces what is stored, an empty one leaves it, and a row no
+	// listing vouches for (NoListing) never writes it. It is the page's only
+	// source of artist names.
+	TMLineup []string
 	// NoListing is set for a row with no Ticketmaster event ID, which no listing vouches for (the
 	// fallback chain's). Such an answer says nothing about status, IDs or a
 	// replacement, so the upsert keeps what is stored for those.
@@ -131,7 +140,20 @@ func upsertListed(ctx context.Context, tx pgx.Tx, rows []ConcertRow, before map[
 	// the whole batch is still a handful of flat arrays (pgx has no array of
 	// arrays).
 	ids := make([]string, len(rows))
+	eventKeys := make([]string, len(rows))
+	// One JSON array per row for the same reason: a name may hold any character,
+	// so no separator is safe.
+	lineups := make([]string, len(rows))
 	for i, r := range rows {
+		eventKeys[i] = r.EventKey
+		lineups[i] = "[]"
+		if len(r.TMLineup) > 0 {
+			b, err := json.Marshal(r.TMLineup)
+			if err != nil {
+				return false, err
+			}
+			lineups[i] = string(b)
+		}
 		keys[i] = r.DedupKey
 		datas[i] = r.Data
 		dates[i] = r.EventDate
@@ -158,23 +180,27 @@ func upsertListed(ctx context.Context, tx pgx.Tx, rows []ConcertRow, before map[
 	// newer than the row that replaced it, so an older cached listing of the
 	// old date cannot move a show back.
 	const q = `
-INSERT INTO concerts (dedup_key, data, event_date, updated_at, status, status_changed_at, as_of, tm_event_ids)
+INSERT INTO concerts (dedup_key, data, event_date, updated_at, status, status_changed_at, as_of, tm_event_ids, event_key, tm_lineup)
 SELECT k, d::jsonb, dt, now(), NULLIF(st, ''),
        CASE WHEN st <> '' THEN now() END,
        ao,
-       CASE WHEN ids = '' THEN '{}'::text[] ELSE string_to_array(ids, $7) END
-FROM unnest($1::text[], $2::jsonb[], $3::timestamptz[], $4::text[], $5::timestamptz[], $6::text[])
-     AS t(k, d, dt, st, ao, ids)
+       CASE WHEN ids = '' THEN '{}'::text[] ELSE string_to_array(ids, $7) END,
+       NULLIF(ek, ''),
+       NULLIF(ARRAY(SELECT x FROM jsonb_array_elements_text(lu::jsonb) WITH ORDINALITY AS a(x, n) ORDER BY n), '{}')
+FROM unnest($1::text[], $2::jsonb[], $3::timestamptz[], $4::text[], $5::timestamptz[], $6::text[], $8::text[], $9::text[])
+     AS t(k, d, dt, st, ao, ids, ek, lu)
 ON CONFLICT (dedup_key) DO UPDATE SET
   data       = EXCLUDED.data,
   event_date = EXCLUDED.event_date,
   updated_at = now(),
+  event_key  = COALESCE(EXCLUDED.event_key, concerts.event_key),
   status_changed_at = CASE
       WHEN EXCLUDED.status IS NOT NULL AND EXCLUDED.status IS DISTINCT FROM concerts.status
            AND concerts.as_of IS NOT NULL THEN now()
       ELSE concerts.status_changed_at END,
   status     = EXCLUDED.status,
   as_of      = EXCLUDED.as_of,
+  tm_lineup  = COALESCE(EXCLUDED.tm_lineup, concerts.tm_lineup),
   tm_event_ids = ARRAY(SELECT DISTINCT e FROM unnest(concerts.tm_event_ids || EXCLUDED.tm_event_ids) AS e ORDER BY e),
   superseded_by = CASE
       WHEN concerts.superseded_by IS NULL THEN NULL
@@ -183,7 +209,7 @@ ON CONFLICT (dedup_key) DO UPDATE SET
 WHERE concerts.as_of IS NULL OR EXCLUDED.as_of >= concerts.as_of
 RETURNING dedup_key, COALESCE(status, ''), COALESCE(superseded_by, '')
 `
-	written, err := tx.Query(ctx, q, keys, datas, dates, statuses, asOfs, ids, idSep)
+	written, err := tx.Query(ctx, q, keys, datas, dates, statuses, asOfs, ids, idSep, eventKeys, lineups)
 	if err != nil {
 		return false, err
 	}
@@ -213,20 +239,22 @@ func upsertUnlisted(ctx context.Context, tx pgx.Tx, rows []ConcertRow) error {
 	keys := make([]string, len(rows))
 	datas := make([][]byte, len(rows))
 	dates := make([]time.Time, len(rows))
+	eventKeys := make([]string, len(rows))
 	for i, r := range rows {
-		keys[i], datas[i], dates[i] = r.DedupKey, r.Data, r.EventDate
+		keys[i], datas[i], dates[i], eventKeys[i] = r.DedupKey, r.Data, r.EventDate, r.EventKey
 	}
 	const q = `
-INSERT INTO concerts (dedup_key, data, event_date, updated_at)
-SELECT k, d::jsonb, dt, now()
-FROM unnest($1::text[], $2::jsonb[], $3::timestamptz[]) AS t(k, d, dt)
+INSERT INTO concerts (dedup_key, data, event_date, updated_at, event_key)
+SELECT k, d::jsonb, dt, now(), NULLIF(ek, '')
+FROM unnest($1::text[], $2::jsonb[], $3::timestamptz[], $4::text[]) AS t(k, d, dt, ek)
 ON CONFLICT (dedup_key) DO UPDATE SET
   data = (EXCLUDED.data - 'status') || CASE WHEN concerts.status IS NULL THEN '{}'::jsonb
                                              ELSE jsonb_build_object('status', concerts.status) END,
   event_date = EXCLUDED.event_date,
+  event_key = COALESCE(EXCLUDED.event_key, concerts.event_key),
   updated_at = now()
 `
-	_, err := tx.Exec(ctx, q, keys, datas, dates)
+	_, err := tx.Exec(ctx, q, keys, datas, dates, eventKeys)
 	return err
 }
 

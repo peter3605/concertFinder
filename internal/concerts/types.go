@@ -186,6 +186,13 @@ type Concert struct {
 	// own columns and appear in no response and no row body.
 	AsOf     time.Time `json:"-"`
 	EventIDs []string  `json:"-"`
+	// Lineup is the attraction names of the Ticketmaster listings merged into
+	// this concert, in Ticketmaster's order, seat packages already dropped. It is
+	// the only place the public share page takes artist names from: Artist.Name
+	// is the profile's spelling for a Spotify user's scan (CFI-1). Stored in its
+	// own column (tm_lineup), never in the row body, so a body cannot carry it
+	// into any response.
+	Lineup []string `json:"-"`
 	// voted records that Status came from a Ticketmaster listing. Only those
 	// vote when listings merge, so a fallback listing (always "normal" because
 	// it knows nothing) cannot outvote a canceled one.
@@ -224,6 +231,41 @@ func MoreAlive(a, b string) string {
 		return b
 	}
 	return a
+}
+
+// mergeNames returns the union of two name lists in first-seen order (a is
+// Ticketmaster's order, b adds what it lacks), never aliasing either. Names
+// are compared exactly: the page folds spelling variants with Normalize.
+func mergeNames(a, b []string) []string {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(a)+len(b))
+	out := make([]string, 0, len(a)+len(b))
+	for _, list := range [][]string{a, b} {
+		for _, n := range list {
+			if n == "" {
+				continue
+			}
+			if _, ok := seen[n]; ok {
+				continue
+			}
+			seen[n] = struct{}{}
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// lineupNames is the names of a listing's attractions, in its order.
+func lineupNames(lineup []ticketmaster.Attraction) []string {
+	var out []string
+	for _, a := range lineup {
+		if a.Name != "" {
+			out = append(out, a.Name)
+		}
+	}
+	return mergeNames(out, nil)
 }
 
 // mergeIDs returns the sorted union of two ID lists, never aliasing either.

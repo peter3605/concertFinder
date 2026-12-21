@@ -32,7 +32,8 @@ func RowOf(c Concert) (db.ConcertRow, error) {
 	}
 	return db.ConcertRow{
 		DedupKey: c.DedupKey, Data: body, EventDate: c.Date,
-		Status: c.Status, AsOf: c.AsOf, TMEventIDs: c.EventIDs,
+		Status: c.Status, AsOf: c.AsOf, TMEventIDs: c.EventIDs, TMLineup: c.Lineup,
+		EventKey:  EventKey(c.LocalDay(), c.Venue, c.City),
 		ArtistKey: ArtistKeyOf(c), LocalDay: c.LocalDay(), NoListing: len(c.EventIDs) == 0,
 	}, nil
 }

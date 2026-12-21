@@ -12,7 +12,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B45a, implementing
+- Current task: CF-B45b, implementing
 - Fix round: 0
 
 ## Merge pieces
@@ -35,6 +35,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
   batch by mistake, so they overlapped. Checked: the tester's final full run and the reviewer's re-read are both
   after the last code change. One agent per step from here on.
 - CF-B43c: passed after 2 fix rounds (148 iOS tests). CF-B43 complete.
+- CF-B45a: passed after 2 fix rounds (992 Go tests), with an extra review before each round.
 
 ## Decisions and plan changes
 
@@ -52,3 +53,5 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B43a: an extra review ran before the last fix round, so that one round covers the tester's and the reviewer's findings. Do this for big tasks from now on.
 - CF-B45 split into a (server, site; takes the CF-B43 leftovers) and b (app). Spec `docs/specs/share-page.md`.
 - To fold into CF-B45b (app): two comments, `FeedModel.openEvent` and `RootView.swift:112` (wording in `CF-B43c-review.md`).
+- Possible story for Peter (not logged as Needs Peter yet): a bill whose Ticketmaster rows are all canceled reads as on
+  when an artist's-own-site row sits beside it, in the feed and on the share page alike (`CF-B45a-review.md`, final).

@@ -143,6 +143,8 @@ func discoverConcerts(e ticketmaster.Event) []Concert {
 			names = append(names, at.Name)
 		}
 	}
+	// Every name on the bill rides on each concert, though only DiscoverMaxActs
+	// of them become cards: a 40-act festival is 40 acts on the share page.
 	billed := names
 	if len(billed) == 0 {
 		if e.Name == "" {
@@ -171,6 +173,7 @@ func discoverConcerts(e ticketmaster.Event) []Concert {
 			IsFestival: e.IsFestival,
 		}
 		applyListing(&c, e)
+		c.Lineup = lineupNames(e.Lineup)
 		c.Billing = billingOf(names, name)
 		c.DedupKey = DedupKey(c.Artist.Name, c.LocalDay(), c.Venue, c.City)
 		out = append(out, c)

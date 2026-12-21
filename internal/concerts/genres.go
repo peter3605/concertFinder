@@ -277,6 +277,7 @@ func genreConcerts(e ticketmaster.Event, g GenreTarget) []Concert {
 			IsFestival: e.IsFestival,
 		}
 		applyListing(&c, e)
+		c.Lineup = lineupNames(e.Lineup)
 		c.Billing = billingOf(names, a.name)
 		c.DedupKey = DedupKey(c.Artist.Name, c.LocalDay(), c.Venue, c.City)
 		out = append(out, c)

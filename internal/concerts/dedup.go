@@ -193,6 +193,7 @@ func (m *Merger) Add(c Concert) {
 		SortLinks(c.Links)
 		copyC := c
 		copyC.EventIDs = mergeIDs(c.EventIDs, nil)
+		copyC.Lineup = mergeNames(c.Lineup, nil)
 		copyC.votes = nil
 		copyC.recordVote(c)
 		m.byKey[c.DedupKey] = &copyC
@@ -209,6 +210,7 @@ func (m *Merger) Add(c Concert) {
 		existing.AsOf = c.AsOf
 	}
 	existing.EventIDs = mergeIDs(existing.EventIDs, c.EventIDs)
+	existing.Lineup = mergeNames(existing.Lineup, c.Lineup)
 	for _, link := range c.Links {
 		if !containsURL(existing.Links, link.URL) {
 			existing.Links = append(existing.Links, link)
@@ -251,6 +253,9 @@ func (m *Merger) All() []Concert {
 		}
 		if len(c.EventIDs) > 0 {
 			cp.EventIDs = append([]string(nil), c.EventIDs...)
+		}
+		if len(c.Lineup) > 0 {
+			cp.Lineup = append([]string(nil), c.Lineup...)
 		}
 		if len(c.votes) > 0 {
 			// The per-ID votes travel with a merged show, so merging merged

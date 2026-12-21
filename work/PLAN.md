@@ -49,8 +49,8 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B43b | Show status: site, and server cleanup | CF-B43a | done |
 | CF-B43c | Show status: app | CF-B43a | done |
 | CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43a | todo |
-| CF-B45a | Share a show: server page and site | CF-B38b, CF-B43a | in progress |
-| CF-B45b | Share a show: app | CF-B45a | todo |
+| CF-B45a | Share a show: server page and site | CF-B38b, CF-B43a | done |
+| CF-B45b | Share a show: app | CF-B45a | in progress |
 
 ## Phase C: the larger ones, and the release
 

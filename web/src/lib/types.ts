@@ -115,8 +115,8 @@ export type Event = {
   // Ticketmaster's own classification, not a guess from the name. Sparse:
   // absent means "not marked", not "definitely not a festival".
   is_festival?: boolean;
-  // As on Act. Present on the event only when the event's acts agree by the
-  // server's rule; otherwise each act carries its own.
+  // The most alive status among the acts, absent when any act is normal. An act
+  // that differs shows its own label.
   status?: string;
   rescheduled_from?: string;
 };

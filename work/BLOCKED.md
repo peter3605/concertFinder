@@ -23,6 +23,11 @@ is a decision; the orchestrator does not reopen it.
 - **2026-12-21, refused, nothing to do:** the CF-B43a tester's two shell reads of a saved tool output under
   `~/.claude/projects` were denied by the settings. It read the same code in the repo instead.
 
+- **2026-12-21, refused, nothing to do:** the CF-B45a reviewer's two reads of saved tool output under `~/.claude/projects`
+  were denied by the settings. It read the same diff from the repo.
+- **2026-12-21, from CF-B45a: groom a story?** A show whose Ticketmaster listings are all canceled still reads as on when
+  a row found on an artist's own site sits beside it (feed and share page). Assumed: left as it is.
+
 ## Blocked tasks
 
 - **CF-B42a, Alerts for picks: server.** Blocked 2026-12-21 after two fix rounds.

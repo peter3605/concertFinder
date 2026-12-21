@@ -663,6 +663,7 @@ func tmEventToConcert(e ticketmaster.Event, a Target) Concert {
 		IsFestival: e.IsFestival,
 	}
 	applyListing(&c, e)
+	c.Lineup = lineupNames(e.Lineup)
 	names := make([]string, 0, len(e.Lineup))
 	for _, at := range e.Lineup {
 		names = append(names, at.Name)

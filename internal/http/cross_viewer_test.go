@@ -43,7 +43,7 @@ import (
 // middleware, and the digest and instant-notify workers.
 //
 // Its own database (testdb.Isolated), because the real scan caches tm: rows
-// that internal/db's TestScanCachedConcerts would count.
+// that tests in the shared database reading whole tables would otherwise see.
 //
 // Both orders, because last-writer-wins means a test of one order proves only
 // that the second writer sees itself.

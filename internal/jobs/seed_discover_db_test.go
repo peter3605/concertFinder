@@ -85,8 +85,8 @@ func TestSeedDiscoverRowIsVisibleToTheDiscoverPrefixScan(t *testing.T) {
 // discover view's own read finds it. Before the fix this city was fetched to
 // the deep-paging limit every day and never written.
 //
-// Its own database, because a real seed writes tm: rows and those break
-// TestScanCachedConcerts in the shared one.
+// Its own database, because a real seed writes tm: rows that tests reading
+// the whole of concert_cache in the shared one would otherwise see.
 func TestSeedDiscoverCachesNewYorkPastTheDeepPagingLimit(t *testing.T) {
 	pool := testdb.Isolated(t, "../../migrations")
 	ctx := context.Background()

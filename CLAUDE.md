@@ -468,7 +468,8 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   is; the event's status is worked out again from the acts of every list by the
   server's rule (most alive wins), never copied, because a list can hold fewer
   acts than the night has. A third list must supply `readAt`.
-- **`GET /api/discover` is the one concert endpoint a stranger can call, and
+- **`GET /api/discover` is the one concert *API* endpoint a stranger can call
+  (the share page below is the one page), and
   what makes that safe is what it cannot do.** It is served entirely from
   `concert_cache` (`db.ScanCachedConcerts` over the `tm:` prefix that
   `concerts.CachePrefixTicketmaster` and `cacheKey` share): no upstream call,
@@ -485,6 +486,36 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   undecodable payload, an empty area — answers `200` with `events: []`,
   because the caller is the first screen a stranger sees and both clients
   render nothing rather than an error there.
+- **`GET`/`HEAD /shows/{event_key}` (CF-B45a) is the public page a shared link
+  opens, and it is safe for the same reason: it reads `concerts` and
+  discover's cached candidate set and nothing else.** No user table, no
+  session, no cookie, no Ticketmaster call (CFI-5); no artist ID, genre, reason
+  or Spotify mark (CFI-1, CFI-2). **Whose names it prints is the part to keep.**
+  A stored row's artist name is a Spotify user's profile spelling (it stays,
+  as part of `DedupKey`, CFI-8), and the rows are only the acts somebody's scan
+  matched, so the page never prints one, nor chooses or orders by it. Names come
+  from `concerts.tm_lineup` (migration 0034: the Ticketmaster attraction names of
+  the listings merged into the row, `Concert.Lineup`, tagged `json:"-"` so it is
+  in no row body or response; written with `tm_event_ids` under the same
+  newest-answer rule, a fallback-only answer leaves it alone), or for a
+  discover-only show from the cached listing's full lineup. The title is the
+  first of the rows' `EventName`s that equals no lineup name; with neither a lineup
+  nor a title the page says "Concert at <venue>". The status is worked out from
+  every row first; then, while the show is on, canceled rows are dropped, and
+  then rows without a lineup when another has one, and the event is grouped once
+  from what is left, so time, links and title follow. The site's share sheet
+  carries the client's `event.name`, else "Concert at <venue>", and no artist. The key is `EventKey`, unchanged (CFI-8);
+  `concerts.event_key` is written by every upsert, and rows from before are
+  keyed in Go at start-up, in the background, locking in `dedup_key` order as
+  scans do, three tries a batch, a failure logged and never stopping the server.
+  Rows of one bill come from different scans, so a live row whose event IDs all
+  have a newer answer elsewhere is ignored (otherwise "most alive wins" lets an
+  old row sell tickets to a canceled show). A malformed key is a 404 without a
+  query; a replaced (moved) show redirects one step, to its direct replacement; a
+  past show is a 404 by the feed's own day rule; a source that cannot be read,
+  discover's backoff included, is a 503, never a 404. A trailing slash works.
+  Its own per-address limiter, `noindex` in the header and the markup,
+  `no-store` on every answer but a 200. Contract: `docs/specs/share-page.md`.
 - **What `/api/discover` cannot do is also why it needs feeding.** Serving it
   from `concert_cache` alone is what makes it safe, and it is what made it
   empty: every other row in that table is written by a signed-in user's scan,
@@ -578,8 +609,8 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   with picks degrades to picks only, while any *other* affinity error still
   fails the scan rather than persisting a complete snapshot missing the whole
   profile. Tests that run a real scan use `testdb.Isolated`, a database of
-  their own, because cached `tm:` rows break `TestScanCachedConcerts` in the
-  shared one.
+  their own, because cached `tm:` rows in the shared database would be seen by
+  any test that reads a whole table (`TestScanCachedConcerts` itself uses one).
 - **Genre picks (CF-31) are the one cached listing truncated on purpose.**
   `user_genre_picks` holds top-level Ticketmaster Music genres only (capped at
   `db.MaxGenrePicks` = 5; sub-genres measured too sparse to be a feed), and
