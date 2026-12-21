@@ -241,5 +241,6 @@ private struct SavedCard: View {
         .padding(Metrics.gutter)
         .background(Color.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+        .contextMenu { ShowShareLink(event: event) }
     }
 }

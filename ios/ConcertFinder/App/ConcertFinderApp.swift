@@ -23,6 +23,7 @@ struct ConcertFinderApp: App {
                 .environment(container.picks)
                 .environment(container.onboarding)
                 .environment(container)
+                .environment(\.siteBaseURL, container.baseURL)
                 .task {
                     appDelegate.container = container
                     await container.start()

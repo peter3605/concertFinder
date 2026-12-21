@@ -73,3 +73,5 @@ In this order. If 1.1.0 is still in review, wait for it first.
 - [ ] CF-B43: with 1.3.0 on a phone and push on, the next time a show you saved is canceled or postponed: one push, and
   tapping it opens that show with its label. Try one tap with the app
   fully closed too: it should open the show, not just the feed.
+- [ ] CF-B45: in 1.3.0, long-press a show card: Share appears and gives a concertfinder.app/shows/ link. A tap still opens
+  the show, and the bookmark and bell still toggle (the UI tests that cover them need a session and skip in the loop).

@@ -30,6 +30,9 @@ struct EventCard: View {
         .padding(Metrics.gutter)
         .background(Color.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+        // Feed, Found-so-far and the signed-out list all draw this card, so
+        // one menu here covers them.
+        .contextMenu { ShowShareLink(event: event) }
     }
 
     /// Absent callback in, absent control out — the per-act closures are what

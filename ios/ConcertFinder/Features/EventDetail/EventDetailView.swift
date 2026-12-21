@@ -82,6 +82,11 @@ struct EventDetailView: View {
         .background(Color.screenBackground)
         .navigationTitle(event.acts.first?.artist.name ?? event.venue)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShowShareLink(event: event).labelStyle(.iconOnly)
+            }
+        }
         .sheet(item: $safariURL) { url in
             SafariView(url: url)
                 .ignoresSafeArea()

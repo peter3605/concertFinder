@@ -417,11 +417,12 @@ final class FeedModel {
     /// show was announced since the last fetch, so the absence is fetched
     /// against once before it is believed.
     ///
-    /// The feed is read first even when it holds the key: a status notice is
-    /// about a show whose status changed after the feed was loaded, and the
-    /// key does not change with it, so the loaded copy is the stale one. A
-    /// failed read leaves what is loaded, and that is what opens. A show the
-    /// feed does not hold is looked for in Saved before the banner is believed.
+    /// A show the feed holds opens at once and is then reloaded, because a
+    /// status notice is about a change since the feed was loaded and the key
+    /// does not change with it; the screen reads through the lists and
+    /// updates. A failed reload leaves the loaded copy. A show the feed does
+    /// not hold is looked for after the reload, then in Saved, before the
+    /// banner is believed.
     func openEvent(withKey key: String, saved: SavedModel? = nil) async {
         // A newer tap, or a sign-out, ends this one. The counter rather than
         // `Task.isCancelled` alone because `reset()` can run before SwiftUI

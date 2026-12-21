@@ -12,12 +12,13 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B45b, implementing
+- Current task: CF-B46, to brief
 - Fix round: 0
 
 ## Merge pieces
 
-- Piece 1 ends at the commit `CF-B41: prepare the iOS 1.2.0 release`.
+- Piece 1 ends at the commit `CF-B41: prepare the iOS 1.2.0 release` (c933cd4).
+- Piece 2 ends at the commit `CF-B45: share a show from the app (part 2 of 2)`.
 
 ## Done this run
 
@@ -36,6 +37,8 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
   after the last code change. One agent per step from here on.
 - CF-B43c: passed after 2 fix rounds (148 iOS tests). CF-B43 complete.
 - CF-B45a: passed after 2 fix rounds (992 Go tests), with an extra review before each round.
+- CF-B43-ci: a CF-B43c test raced on the slower CI runner; its waits now match its assertions (b2cd6e7).
+- CF-B45b: passed first time (158 iOS tests). CF-B45 complete.
 
 ## Decisions and plan changes
 
