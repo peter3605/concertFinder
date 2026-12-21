@@ -19,7 +19,17 @@ Format: `- [ ] CF-NN: what to do or check, and what "good" looks like`.
 
 ## Before or at merge
 
+- [ ] CF-B38: read the privacy page's new invite-request text (what is kept, 30 and 90 days, deletion).
+  It is a draft until you have. The effective date is set to 2026-12-21 in `cmd/server/main.go`; have it
+  changed if you merge much later.
+
 ## After deploy
+
+- [ ] CF-B38: on concertfinder.app/login, Create an account, ask for an invite with an address of yours
+  that has no account. Good: "Request received", and it appears on `/admin`. Approve it: the email
+  arrives, its link opens the site with the code filled in, and the request leaves the list. Dismiss
+  a second one: no email.
+- [ ] CF-B38: look at the ask form and the `/admin` card in light and dark, and on a phone.
 
 ## iOS 1.2.0
 

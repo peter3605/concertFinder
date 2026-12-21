@@ -143,6 +143,12 @@ SELECT $1, client_id, encrypted_refresh_token, refresh_token_nonce FROM apple_to
 	if err != nil {
 		return fmt.Errorf("queue apple revocation: %w", err)
 	}
+	// The address of someone who asked for an invite is not tied to the
+	// account by a foreign key; the privacy page says deleting the account
+	// removes it (CF-B38).
+	if err := deleteInviteRequestsForUserTx(ctx, tx, userID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
 		return fmt.Errorf("delete user: %w", err)
 	}

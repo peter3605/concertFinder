@@ -99,15 +99,22 @@ path stays at five accounts and CF-09 was re-scoped accordingly.
   deliberately no "N per day" automation: at this scale the operator issuing
   codes slowly *is* the rate limiter, and a number in a config file would be a
   second thing to keep true.
-- **A waitlist is explicitly out of scope for now.** It was considered and
-  rejected for launch, for a reason that is worth recording: the "you're in"
-  email could not be delivered. The old box's Terraform (`infra/ses.tf`,
+- **Requests for an invite are taken, and approved by hand (CF-B38).** A
+  waitlist was rejected for launch for a reason worth recording: the "you're
+  in" email could not be delivered. The old box's Terraform (`infra/ses.tf`,
   history: deleted in CF-B29) verified exactly one recipient and SES was in
   sandbox (CF-08), so every email to anybody but the operator was rejected. A
   waitlist that cannot tell people they have been admitted is worse than no
   waitlist — it collects addresses and then goes quiet. SES in the apps account
-  has had production access since 2026-11-14, so that half no longer holds;
-  revisit when demand actually exceeds hand-issued codes.
+  has had production access since 2026-11-14, so that half no longer holds, and
+  the App Store app now puts the sign-up screen in front of strangers who have
+  no other way in. So the sign-up tab offers "Ask for an invite", which records
+  an address; nothing else changes. There is still no queue position, no
+  automatic admission and no reminder: the operator reads each request on
+  `/admin` and approves it (which mints an ordinary single-use code, 30 days,
+  and emails it once) or dismisses it (which sends nothing). The operator
+  issuing codes slowly is still the rate limiter. The address is kept 30 days
+  after the answer, or 90 days if there is none, and deleted with an account when it was made with that account's confirmed `email` identity address (not `users.email`).
 
 ### When to open up
 
@@ -249,6 +256,16 @@ builds already on people's phones, so every field in it is additive-only
 forever. The page instead asks the server by making the request: `200` renders
 the console, `403` renders "this is not yours". Bookmark it.
 
+**Invite requests** are the card above the codes on `/admin`: each pending
+request shows its address and when it was made, oldest first. *Approve* mints
+a single-use ordinary code (it admits email and Apple signups, never a Spotify
+one) that expires in 30 days, and emails it with a link that opens the sign-up
+with the code filled in. If the email does not send, the row stays listed as
+"Not sent yet"; approving again sends the same code. *Dismiss* sends nothing
+and disables a code a failed send left behind. For someone who should sign up
+with Spotify, approve nothing: add them to the dashboard allowlist and mint a
+Spotify invite by hand, as above.
+
 ### Granting the first admin
 
 Nobody has the flag after migration 0022, including the operator, and the
@@ -322,7 +339,8 @@ That line is the only thing standing between "the flag was never granted" and
 
 ## 5. What this does not do
 
-- No waitlist, no queue, no automatic admission — see §2 for why.
+- No queue position, no automatic admission, no reminder, and no mail on
+  submission or dismissal: a request is answered by hand or not at all — see §2.
 - No per-day admission cap in code. The operator's minting rate is the cap.
 - Nothing revokes an already-admitted user. `DELETE /api/me/account` and
   `DELETE /api/me/spotify-connection` are the existing exits and are unchanged.

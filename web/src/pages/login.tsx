@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import DiscoverSection from '@/pages/discover';
 import { EmailSignIn } from '@/components/email-sign-in';
+import { InviteRequest } from '@/components/invite-request';
 
 type SiteInfo = { invite_required?: boolean; spotify_signups_open?: boolean; apple_sign_in?: boolean };
 
@@ -244,6 +245,9 @@ export default function LoginPage() {
                   </p>
                 </div>
               )}
+              {/* Under the invite field, and only while there is a gate to
+                  ask past (CF-B38). */}
+              {inviteRequired && <InviteRequest />}
               {!spotifyOnly && (
                 <>
                   <AppleSlot>

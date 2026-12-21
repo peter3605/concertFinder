@@ -34,7 +34,13 @@ import (
 // nav link, which for a console with one user is the right trade.
 type AdminHandler struct {
 	Pool *pgxpool.Pool
+	// Sender and SiteBaseURL send the invite-request approval mail (CF-B38).
+	// A nil Sender makes an approval answer 502 rather than panic.
+	Sender      InviteMailSender
+	SiteBaseURL string
 }
+
+var errNoInviteSender = errors.New("no mail sender configured")
 
 // Mount registers every admin route, and installs the admin gate itself.
 //
@@ -55,7 +61,10 @@ type AdminHandler struct {
 // rather than built here for the same reason every other limiter is: one
 // created inside the handler is a fresh empty bucket per request, i.e. no
 // limiter at all.
-func (h *AdminHandler) Mount(r chi.Router, mintLimit *auth.UserRateLimit) {
+//
+// approveLimit is the same kind of thing for invite-request approvals, which
+// send a mail per call.
+func (h *AdminHandler) Mount(r chi.Router, mintLimit, approveLimit *auth.UserRateLimit) {
 	r.Use(auth.RequireAdmin)
 	// no-store rather than no-cache. These payloads are live invite codes and
 	// operator notes; a shared cache holding them, or a browser restoring one
@@ -73,6 +82,11 @@ func (h *AdminHandler) Mount(r chi.Router, mintLimit *auth.UserRateLimit) {
 	// user came from -- and DELETE would promise a removal that does not
 	// happen.
 	r.Post("/invites/{code}/disable", h.DisableInvite)
+	// Invite requests (CF-B38). Registered here so the gate above, no-store
+	// and the gate-walking test cover them.
+	r.Get("/invite-requests", h.ListInviteRequests)
+	r.With(approveLimit.Middleware).Post("/invite-requests/{id}/approve", h.ApproveInviteRequest)
+	r.Post("/invite-requests/{id}/dismiss", h.DismissInviteRequest)
 }
 
 // noStore keeps admin payloads out of every cache between here and the screen.

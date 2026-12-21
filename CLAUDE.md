@@ -134,6 +134,20 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   `redeemInviteTx`, so a refusal spends nothing; an unknown code stays
   `invite_invalid`, and a blank one still passes `/login` for returning users.
 
+- **Invite requests (CF-B38) ask for a code; they admit nobody.**
+  `POST /api/invite-requests` answers 202 for every well-formed address and
+  writes after answering, so neither status nor timing says whether an address
+  has an account; with the gate off, for a known email identity, or at
+  `db.MaxPendingInviteRequests` (500) it writes nothing, and it never mails or
+  logs the address. Approval on `/admin` mints an ordinary single-use code
+  (`db.BeginInviteApproval`) under a row lock and a 2-minute lease, **stores it
+  on the row before sending**, sends once, then marks the row approved; a failed
+  send leaves it pending and the retry reuses the code, and a redeemed code
+  means the first mail arrived. Everything is in `docs/specs/invite-requests.md`.
+  SMTP errors can quote the recipient, so `redactAddress` strips it before any
+  log line. Retention is 90 days unanswered, 30 after a decision, and
+  `db.DeleteUser` deletes the requests made with the address of the account's confirmed `email` identity (never `users.email`).
+
 - **Spotify stays at five accounts, and nobody else reaches Spotify (CF-32,
   `docs/public-path.md` §7).** `SPOTIFY_MAX_USERS` (default 5, counting the
   operator's own account; the Personal tier allows the owner plus five, so 6

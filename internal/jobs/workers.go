@@ -1027,6 +1027,14 @@ func (w *JanitorWorker) Work(ctx context.Context, _ *river.Job[JanitorArgs]) err
 		// Email sign-in mail (CF-33). Kept two days past sending, not past
 		// expiry, because the per-address and daily limits count these rows.
 		{"email_login_tokens", func(c context.Context) (int64, error) { return db.PruneEmailLoginTokens(c, w.Pool) }},
+		// Invite requests (CF-B38) hold the address of someone with no account:
+		// 90 days if nobody answered, 30 after an answer.
+		{"invite_requests_pending", func(c context.Context) (int64, error) {
+			return db.PrunePendingInviteRequests(c, w.Pool, db.InviteRequestPendingDays)
+		}},
+		{"invite_requests_decided", func(c context.Context) (int64, error) {
+			return db.PruneDecidedInviteRequests(c, w.Pool, db.InviteRequestDecidedDays)
+		}},
 		// Tokens APNs retired as permanently dead. The 30-day delay lets a
 		// device that reinstalls re-register onto its existing row instead
 		// of racing a delete.

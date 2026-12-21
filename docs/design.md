@@ -703,6 +703,7 @@ CREATE INDEX ON concert_cache(fetched_at);
 | `rate_ledger_account` | Phase 3 (0017) | Account-wide counter, `(source, UTC day)` with no `user_id` and no FK. The ceiling the upstream actually enforces (§8.3). |
 | `user_devices` | Phase 3 (0016) | APNs device tokens plus the environment each was minted in, which is what routes a notification to the right host. |
 | `mobile_auth_codes` | Phase 3 | One-time codes for the iOS login exchange. Never holds a working credential — the session row it points at has a NULL `token_hash` until claimed (§3.5). |
+| `invite_requests` | Phase 3 (0031) | A stranger's ask for an invite: lowercased address, `pending`/`approved`/`dismissed`, the code minted for it and the lease held while an approval sends. Public `POST /api/invite-requests` (202 for every well-formed address; nothing written with the gate off, for a known address, or at 500 pending); the operator answers on `/admin` through `GET /api/admin/invite-requests` and `POST .../{id}/approve` and `.../dismiss`. The janitor deletes it 90 days after it was made if unanswered, 30 after it was decided; deleting an account deletes requests made with the address of its confirmed `email` identity, not `users.email`. Contract: `docs/specs/invite-requests.md`. |
 | `user_location_visits` | Phase 3 (0020) | One row per `(user, day, location_key)`. A *set*, not a counter: re-entering a location already opened today costs nothing, so a commuter toggling between home and work is not locked out by lunchtime. |
 
 ### 7.2 Encryption of Refresh Tokens
@@ -1008,6 +1009,9 @@ a two-deploy day was a day with no scan, no digest, and no janitor run — and
 nothing logged that. `jobs.DailyAt(hour, min)` computes the next real UTC
 occurrence instead, which makes restarts harmless and `RunOnStart: false`
 correct rather than dangerous.
+
+The janitor (daily) also deletes `invite_requests` rows: unanswered ones 90
+days after they were made, decided ones 30 days after the decision (CF-B38).
 
 **The digest must trail the scan** by at least `config.MinScanDigestGapHours`
 (2h). The digest emails whatever snapshot exists, so scheduling it alongside

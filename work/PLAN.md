@@ -32,10 +32,11 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| CF-B38 | Let people ask for an invite from the website and the app | | todo |
+| CF-B38a | Invite requests: server and site | | done |
+| CF-B38b | Ask for an invite in the app | CF-B38a | in progress |
 | CF-B39 | Link the website to the App Store and stop describing it as Spotify-only | | todo |
 | CF-B40 | Remove Songkick as a concert source | | todo |
-| CF-B41 | Prepare the iOS 1.2.0 release | CF-B38 | todo |
+| CF-B41 | Prepare the iOS 1.2.0 release | CF-B38b | todo |
 
 ## Phase B: features for 1.3.0
 
@@ -44,7 +45,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B42 | Offer alerts when someone picks an artist | | todo |
 | CF-B43 | Show when a concert is canceled, postponed or rescheduled | | todo |
 | CF-B44 | Tell people when tickets go on sale | CF-B42, CF-B43 | todo |
-| CF-B45 | Share a show | CF-B38, CF-B43 | todo |
+| CF-B45 | Share a show | CF-B38b, CF-B43 | todo |
 
 ## Phase C: the larger ones, and the release
 
