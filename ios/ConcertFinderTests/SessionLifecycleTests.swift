@@ -29,6 +29,7 @@ final class StubURLProtocol: URLProtocol {
         let method: String
         let path: String
         let body: Data?
+        let authorization: String?
     }
 
     nonisolated(unsafe) static var recorded: [Recorded] = []
@@ -81,7 +82,8 @@ final class StubURLProtocol: URLProtocol {
         Self.recorded.append(Recorded(
             method: request.httpMethod ?? "GET",
             path: url.path,
-            body: Self.bodyData(of: request)
+            body: Self.bodyData(of: request),
+            authorization: request.value(forHTTPHeaderField: "Authorization")
         ))
         let response = HTTPURLResponse(
             url: url,

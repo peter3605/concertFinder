@@ -1,6 +1,6 @@
 The agent loop's work on the post-launch milestone (`work/PLAN.md`). Draft: merging deploys concertfinder.app, so Peter merges it in pieces.
 
-- [ ] CF-B38 Let people ask for an invite (server and site done; app next)
+- [x] CF-B38 Let people ask for an invite
 - [ ] CF-B39 Link the website to the App Store
 - [ ] CF-B40 Remove Songkick
 - [ ] CF-B41 Prepare iOS 1.2.0

@@ -33,4 +33,7 @@ Format: `- [ ] CF-NN: what to do or check, and what "good" looks like`.
 
 ## iOS 1.2.0
 
+- [ ] CF-B38: on a phone, Create an account, "No code? Ask for an invite". Good: "Request received".
+  Approve it on `/admin`, open the link in the email on the phone: the app opens with the code filled in.
+
 ## iOS 1.3.0

@@ -33,8 +33,8 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | CF-B38a | Invite requests: server and site | | done |
-| CF-B38b | Ask for an invite in the app | CF-B38a | in progress |
-| CF-B39 | Link the website to the App Store and stop describing it as Spotify-only | | todo |
+| CF-B38b | Ask for an invite in the app | CF-B38a | done |
+| CF-B39 | Link the website to the App Store and stop describing it as Spotify-only | | in progress |
 | CF-B40 | Remove Songkick as a concert source | | todo |
 | CF-B41 | Prepare the iOS 1.2.0 release | CF-B38b | todo |
 

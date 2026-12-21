@@ -67,6 +67,9 @@ struct LoginView: View {
                     if tab == .create && auth.inviteRequired {
                         inviteField
                     }
+                    if InviteRequestModel.isOffered(inviteRequired: auth.inviteRequired, onCreateTab: tab == .create) {
+                        InviteRequestForm()
+                    }
 
                     if options.layout == .spotifyFirst {
                         spotifyFirstOptions
@@ -245,6 +248,86 @@ struct LoginView: View {
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
         SpotifyAttribution()
+    }
+}
+
+/// "No code? Ask for an invite", under the invite field. Its errors show
+/// here, not in the screen's shared `authError` line. Nothing is remembered:
+/// the state is this view's and goes with it.
+private struct InviteRequestForm: View {
+    @Environment(AuthController.self) private var auth
+    @State private var model: InviteRequestModel?
+
+    var body: some View {
+        Group {
+            if let model {
+                content(model)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            if model == nil {
+                model = InviteRequestModel { [auth] email in
+                    try await auth.requestInvite(email: email)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ model: InviteRequestModel) -> some View {
+        @Bindable var model = model
+        switch model.phase {
+        case .done:
+            VStack(alignment: .leading, spacing: Metrics.tight) {
+                Text(InviteRequestModel.doneTitle)
+                    .font(.headline)
+                Text(InviteRequestModel.doneBody)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("invite-request-done")
+        case .closed:
+            Button("No code? Ask for an invite") { model.open() }
+                .font(.subheadline)
+                .accessibilityIdentifier("invite-request-open")
+        case .editing, .sending, .failed:
+            VStack(alignment: .leading, spacing: Metrics.tight) {
+                TextField("Email address", text: $model.email)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.send)
+                    .onSubmit { Task { await model.send() } }
+                    .accessibilityIdentifier("invite-request-email")
+                Text("We'll use your address only to answer this request.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let message = model.errorMessage {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("invite-request-error")
+                }
+                Button {
+                    Task { await model.send() }
+                } label: {
+                    if model.isSending {
+                        ProgressView().frame(maxWidth: .infinity)
+                            .accessibilityLabel("Ask for an invite")
+                    } else {
+                        Text("Ask for an invite").frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(!model.canSend)
+                .accessibilityIdentifier("invite-request-send")
+            }
+        }
     }
 }
 

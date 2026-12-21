@@ -297,6 +297,18 @@ actor APIClient {
         ))
     }
 
+    /// POST /api/invite-requests: ask for an invite (CF-B38b). Public, so no
+    /// session is attached: a stale token would turn a stranger's request
+    /// into a 401, which `perform` treats as a session expiry.
+    func requestInvite(email: String) async throws {
+        struct Body: Encodable, Sendable { let email: String }
+        _ = try await perform(try await makeRequest(
+            "POST", "api/invite-requests",
+            body: Body(email: email),
+            authenticated: false
+        ))
+    }
+
     /// What POST /api/auth/email/consume answered: a session for a sign-in
     /// link, or a bare confirmation for an address-verification link (which
     /// needs no session and no verifier).

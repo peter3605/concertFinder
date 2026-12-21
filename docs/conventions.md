@@ -56,6 +56,11 @@ existing code before inventing a pattern. The orchestrator may extend this file;
 - The site has no test runner. Keep logic in small typed functions; what it looks like is checked
   after merge.
 - Run everything through `scripts/test.sh` and `scripts/ios-test.sh`.
+- Save time without skipping anything. When a task needs both full scripts, start them together, as two
+  foreground calls in one turn: they share no log, build folder or service. While working, narrow the
+  run (`--go <package> -run ...`, `-only-testing:...`) and end on the full one. Never overlap two runs
+  of the same script (the Go log and database, and the simulator, are shared), or an edit with a run.
+  Waits in a test are on a condition or an injected clock, not a sleep.
 
 ## Docs
 
