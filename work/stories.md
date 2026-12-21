@@ -1,6 +1,7 @@
 # Stories in this run
 
-A snapshot of each story on Launch Control, taken 2026-12-15 when the plan was made. Read the live
+A snapshot of each story on Launch Control, taken 2026-12-21 (CF-B39, CF-B40 and CF-B42 to
+CF-B46 were last read 2026-12-15). Read the live
 page too when you start a story: if Peter has edited it since, the board wins. Seq is the board's
 order; `work/PLAN.md` is the order this run uses.
 
@@ -12,7 +13,7 @@ Board: https://www.notion.so/438074d920fe818b8cc2e61c63079ca8 · Estimate M · S
 
 **Notes and traps:** Why: the app has been on the App Store since 2026-11-30, new accounts need a code, and nothing tells a stranger how to get one. docs/admission-policy.md rejected a waitlist because SES was in the sandbox; it has had production access since 2026-11-14, so update that section. The gate stays on: opening it is Peter's call. Approval is by hand, no auto-admission, and never a Spotify invite.
 
-Traps: always-202 is the rule /api/auth/email/start already follows, so the form can't be used to test who has an account. Approving twice (double click, retry) must not mint two codes. The admin surface stays web-only: nothing about requests in /api/me/*, /api/auth/me or site-info. Never log a requested address. The app does not claim /login links (aasa.go claims two auth paths), so the email must show the code for someone typing it into the app.
+Traps: always-202 is the rule /api/auth/email/start already follows, so the form can't be used to test who has an account. Approving twice (double click, retry) must not mint two codes. The admin surface stays web-only: nothing about requests in /api/me/*, /api/auth/me or site-info. Never log a requested address. Since #126 and #127 (2026-12-21 note) the app claims /login links that carry an invite and fills in the code, so the approval email's /login?invite=CODE link opens the app where it is installed; still print the code in the email for anyone who reads it on another device. Planned for the agent loop (loop/post-launch).
 
 ## CF-B39: Link the website to the App Store and stop describing it as Spotify-only
 
@@ -32,15 +33,15 @@ Board: https://www.notion.so/438074d920fe815984afe226e2d1cffb · Estimate M · S
 
 Follow Bandsintown's removal (migration 0015) and CLAUDE.md's 'Retiring a source does not retire its stored links'. Traps: Reservations.PrimaryExhausted and the fallback summary were shaped around Songkick (CF-B30, CF-B34), so tests that only pin Songkick's behaviour go with it; the brief must name each one, so it isn't mistaken for weakening a test. iOS builds on phones still decode 'songkick', so keep it in the iOS model. Afterwards Peter deletes /concertfinder/SONGKICK_API_KEY, and CF-06 is only the Ticketmaster key.
 
-## CF-B41: Prepare the iOS 1.0.1 release
+## CF-B41: Prepare the iOS 1.2.0 release
 
 Board: https://www.notion.so/438074d920fe818ea909e43e27aefc66 · Estimate S · Seq 140 · Blocked by CF-B38
 
-**Done when:** ios/project.yml says version 1.0.1. docs/store-copy.md has What's New text covering what changed since 1.0, whats_new is in STORE_COPY_FIELDS, the description says new accounts need an invite during early access and how to ask for one, and the review notes match. scripts/release/check-release-ready.sh and scripts/ios-test.sh pass. docs/checklists/after-merge.md lists the release steps in order: merge and deploy the server, sign in to the review account, archive, upload, submit, release.
+**Done when:** ios/project.yml says version 1.2.0. docs/store-copy.md has What's New text covering what changed since 1.1.0, whats_new is in STORE_COPY_FIELDS, the description says new accounts need an invite during early access and how to ask for one, and the review notes match. scripts/release/check-release-ready.sh and scripts/ios-test.sh pass. docs/checklists/after-merge.md lists the release steps in order: merge and deploy the server, sign in to the review account, archive, upload, submit, release.
 
-**Notes and traps:** The App Store build is 1.0.0 (3), cut at 1e52904. Not in it: CF-44 (a refused sign-in returns to the app with a readable message), CF-B33 (Spotify invites), CF-B37 (Spotify busy message), and CF-B38's invite request. Cut this before the later features so the sign-in fixes ship first; those go in 1.1.0.
+**Notes and traps:** Updated 2026-12-21: this was 'Prepare the iOS 1.0.1 release'. Main moved on after it was filed: 1.1.0 (build 4, 5064a60, #126-#129) already carries the sign-in fixes (CF-44, CF-B33, CF-B37) and invite links that fill in the code. What 1.2.0 adds is CF-B38's 'ask for an invite' in the app, which is how a stranger who downloads it gets in. If 1.1.0 is still in review when this is ready, 1.2.0 waits for it.
 
-Traps: archive.sh bumps the build number itself and never touches MARKETING_VERSION. A deleted review account locks the reviewer out: confirm it signs in, and if not re-seed with 'server -seed-review-account'. Building with Xcode 27 also closes CF-B32. Archiving, signing, upload and submission are Peter's.
+Traps: archive.sh bumps the build number itself and never touches MARKETING_VERSION. A deleted review account locks the reviewer out: confirm it signs in, and if not re-seed with 'server -seed-review-account'. Building with Xcode 27 also closes CF-B32. Archiving, signing, upload and submission are Peter's. Planned for the agent loop (loop/post-launch).
 
 ## CF-B42: Offer alerts when someone picks an artist
 
@@ -98,12 +99,14 @@ Board: https://www.notion.so/438074d920fe81cab3e9ef95ff3a7fa3 · Estimate XL · 
 
 **Notes and traps:** The largest story here: write the spec first, then split it. Touches user_locations (one row per user), user_concert_snapshots (per location_key), FanoutScanConcerts, the digest's location lookup, RecordLocationVisit's daily cap, and river's one-scan-per-(user, location) rule.
 
-Traps: PruneStaleSnapshots keeps only current locations, so a second city's snapshot is deleted nightly unless it is taught about them. Cost: each extra city is one more events call per artist; resolution is shared. For someone with 30 picks that is cheap. For a Spotify user it is about 200 more calls against a 500-a-day cap, where a cold scan already takes 400. If that can't fit, limit extra cities to accounts without Spotify and say so under 'Needs Peter'. Never raise a cap.
+Traps: PruneStaleSnapshots keeps only current locations, so a second city's snapshot is deleted nightly unless it is taught about them. Cost: each extra city is one more events call per artist; resolution is shared. For someone with 30 picks that is cheap. For a Spotify user it is about 200 more calls against the 700-a-day per-user cap (raised in #125 to cover a cold scan of 400 plus one same-day location change), so a third city does not fit. If extra cities can't fit for Spotify accounts, limit them to accounts without Spotify and say so under 'Needs Peter'. Never raise a cap. Planned for the agent loop (loop/post-launch).
 
-## CF-B48: Prepare the iOS 1.1.0 release
+## CF-B48: Prepare the iOS 1.3.0 release
 
 Board: https://www.notion.so/438074d920fe8189a496f5349176670e · Estimate S · Seq 147 · Blocked by CF-B41 to CF-B47
 
-**Done when:** ios/project.yml says version 1.1.0. What's New, the description and the review notes cover what shipped since 1.0.1 and promise nothing that didn't. The privacy manifest and the App Privacy answers in docs/public-path.md section 6.3 match what the app now stores. scripts/release/check-release-ready.sh and scripts/ios-test.sh pass. docs/checklists/after-merge.md lists the release steps in order, including which screenshots to retake and the developer-portal steps CF-B46 needs before archiving.
+**Done when:** ios/project.yml says version 1.3.0. What's New, the description and the review notes cover what shipped since 1.2.0 and promise nothing that didn't. The privacy manifest and the App Privacy answers in docs/public-path.md section 6.3 match what the app now stores. scripts/release/check-release-ready.sh and scripts/ios-test.sh pass. docs/checklists/after-merge.md lists the release steps in order, including which screenshots to retake and the developer-portal steps CF-B46 needs before archiving.
 
-**Notes and traps:** Runs last, and covers only the stories that finished: a blocked feature is left out of the copy. If CF-B46 is done, archiving fails until Peter has registered the App Group and the widget's App ID, so that comes first in the checklist. ScreenshotUITests captures the store screenshots. Archiving, upload, privacy answers in App Store Connect and submission are Peter's.
+**Notes and traps:** Updated 2026-12-21: this was 'Prepare the iOS 1.1.0 release'; 1.1.0 is taken by the invite-link release on main (#129).
+
+Runs last, and covers only the stories that finished: a blocked feature is left out of the copy. If CF-B46 is done, archiving fails until Peter has registered the App Group and the widget's App ID, so that comes first in the checklist. ScreenshotUITests captures the store screenshots. Archiving, upload, privacy answers in App Store Connect and submission are Peter's. Planned for the agent loop (loop/post-launch).

@@ -10,7 +10,7 @@ No run yet.
 ## Now
 
 - Milestone: post-launch
-- Branch: `loop/post-launch`, from `main` at 6da1bb9
+- Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: not opened yet
 - Current task: none
 - Fix round: n/a

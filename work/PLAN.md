@@ -1,9 +1,9 @@
 # Plan: milestone post-launch
 
-What ConcertFinder needs now that 1.0 is on the App Store: a way in for people who find it, the fixes
-that missed the first build, and the features worth adding next. One run. Planned 2026-12-15. The
-story text (done-when, notes and traps) is in `work/stories.md`, snapshotted from the board the same
-day; the board wins if they differ.
+What ConcertFinder needs now that it is on the App Store: a way in for people who find it, and the
+features worth adding next. One run. Planned 2026-12-15, updated 2026-12-21 for iOS 1.1.0. The story
+text (done-when, notes and traps) is in `work/stories.md`, a snapshot of the board; the board wins
+if they differ.
 
 **Decisions already made; do not reopen them:**
 
@@ -13,8 +13,8 @@ day; the board wins if they differ.
 - **Spotify stays at five accounts.** The app's public path is artist and genre picks, and every new
   feature must be complete for an account that has never seen Spotify.
 - **Songkick goes** (CF-B40), unless its developer page shows keys being issued again.
-- **Two iOS releases.** 1.0.1 is Phase A only, so the sign-in fixes reach people first. 1.1.0 is
-  everything after it.
+- **Two iOS releases.** 1.1.0, already on `main`, ships the sign-in fixes and invite links. 1.2.0 is
+  Phase A and ships the in-app invite request. 1.3.0 is everything after it.
 - **No cap is raised and no dependency is added.** Swift, Go and npm alike.
 - **Not in this milestone:** Android, new ticket sources, in-app payment, analytics, changes to
   affinity scoring, a Spotify Business-tier application.
@@ -28,16 +28,16 @@ day; the board wins if they differ.
 
 Status is one of `todo`, `in progress`, `done`, `blocked`.
 
-## Phase A: let people in, and ship 1.0.1
+## Phase A: let people in, and ship 1.2.0
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | CF-B38 | Let people ask for an invite from the website and the app | | todo |
 | CF-B39 | Link the website to the App Store and stop describing it as Spotify-only | | todo |
 | CF-B40 | Remove Songkick as a concert source | | todo |
-| CF-B41 | Prepare the iOS 1.0.1 release | CF-B38 | todo |
+| CF-B41 | Prepare the iOS 1.2.0 release | CF-B38 | todo |
 
-## Phase B: features for 1.1.0
+## Phase B: features for 1.3.0
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
@@ -52,19 +52,19 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 |---|---|---|---|
 | CF-B46 | Add an iOS widget for the next saved show | CF-B43 | todo |
 | CF-B47 | Let an account follow more than one city | | todo |
-| CF-B48 | Prepare the iOS 1.1.0 release | every Phase B and C task `done` or `blocked` | todo |
+| CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | todo |
 
 ## Merging in pieces
 
 `main` deploys on every merge, so Peter merges the branch in three pieces, in order:
 
-1. **Through CF-B41.** Deploy, then archive and submit 1.0.1 from `main`.
-2. **Through CF-B45.** Server and site go live; the app's half waits for 1.1.0.
-3. **The rest.** Deploy, then archive and submit 1.1.0 from `main`.
+1. **Through CF-B41.** Deploy, then archive and submit 1.2.0 from `main`.
+2. **Through CF-B45.** Server and site go live; the app's half waits for 1.3.0.
+3. **The rest.** Deploy, then archive and submit 1.3.0 from `main`.
 
 So each piece must stand on its own: after Phase A no commit may assume a later one, and no server
 change may need an app build that isn't out yet (CFI-3). Record in `STATE.md` the commit each piece
-ends at. Phase B and C commits leave `ios/project.yml` at 1.0.1; only CF-B48 changes it.
+ends at. Phase B and C commits leave `ios/project.yml` at 1.2.0; only CF-B48 changes it.
 
 ## Notes
 

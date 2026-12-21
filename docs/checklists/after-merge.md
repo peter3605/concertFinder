@@ -21,6 +21,6 @@ Format: `- [ ] CF-NN: what to do or check, and what "good" looks like`.
 
 ## After deploy
 
-## iOS 1.0.1
+## iOS 1.2.0
 
-## iOS 1.1.0
+## iOS 1.3.0
