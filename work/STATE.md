@@ -5,14 +5,19 @@ restart, this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
-Run started 2026-12-21, in progress.
+Run started 2026-12-21 and ended early the same day, when the build governor refused an agent (see
+`BLOCKED.md`). CF-B38 is done and pushed. CF-B39 is built and tested but not reviewed or committed.
+Nothing is blocked. No merge piece is complete yet; piece 1 ends at CF-B41.
 
 ## Now
 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B39, implementing
+- Current task: CF-B39. Implementer DONE, tester PASS (847 Go tests, `== all checks passed`). Its changes are
+  uncommitted in the working tree: `web/`, `internal/http/app_store_link_test.go`.
+- Resume at: (1) check the tree still holds those changes; (2) run the reviewer on
+  `work/tasks/CF-B39.md`; (3) commit, push, set the story In Review; (4) CF-B40.
 - Fix round: 0
 
 ## Done this run
@@ -34,3 +39,9 @@ Run started 2026-12-21, in progress.
 - Slow checks: the two full scripts run side by side where a task needs both (`docs/conventions.md`, Tests).
 - To fold into CF-B41 (iOS), from CF-B38b's review: an accessibility label "Email address for the invite
   request" on that field in `LoginView.swift`, and the dead `case 429` in `InviteRequestModel.swift`.
+- CF-B40 may go ahead: on 2026-12-21 songkick.com/api_key_requests/new said "we are unable to process new
+  applications for API keys". Still needed for its brief: a map of every Songkick use and of each test
+  that mentions it (the refused `Explore`). The files to start from: `internal/fallback/songkick*.go`,
+  `internal/fallback/fallback.go`, `internal/rate/ledger.go`, `internal/concerts/fallback_state.go`,
+  `internal/concerts/search.go`, `internal/config/config.go`, `cmd/server/main.go`.
+- One agent at a time, `Explore` included: a second one beside the tester is what met the governor's limit.

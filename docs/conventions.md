@@ -60,7 +60,7 @@ existing code before inventing a pattern. The orchestrator may extend this file;
   foreground calls in one turn: they share no log, build folder or service. While working, narrow the
   run (`--go <package> -run ...`, `-only-testing:...`) and end on the full one. Never overlap two runs
   of the same script (the Go log and database, and the simulator, are shared), or an edit with a run.
-  Waits in a test are on a condition or an injected clock, not a sleep.
+  If the build governor refuses either run, `CLAUDE.md` rule 11 applies. Waits in a test are on a condition or an injected clock, not a sleep.
 
 ## Docs
 

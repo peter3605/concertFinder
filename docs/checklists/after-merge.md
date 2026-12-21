@@ -31,6 +31,12 @@ Format: `- [ ] CF-NN: what to do or check, and what "good" looks like`.
   a second one: no email.
 - [ ] CF-B38: look at the ask form and the `/admin` card in light and dark, and on a phone.
 
+- [ ] CF-B39: open concertfinder.app in Safari on an iPhone. Good: Apple's banner for ConcertFinder at the
+  top, and "Get the iPhone app" on the login page opens the listing. Private windows never show it. Also open
+  `/app/callback` in a browser: its list links to the App Store.
+- [ ] CF-B39: optional. The picture in link previews (`web/public/og.png`) says "by the artists you already
+  listen to". It doesn't name Spotify, so it was left alone; redraw it if you want it to say "pick".
+
 ## iOS 1.2.0
 
 - [ ] CF-B38: on a phone, Create an account, "No code? Ask for an invite". Good: "Request received".
