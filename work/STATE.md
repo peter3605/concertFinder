@@ -5,19 +5,14 @@ restart, this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
-Run started 2026-12-21 and ended early the same day, when the build governor refused an agent (see
-`BLOCKED.md`). CF-B38 is done and pushed. CF-B39 is built and tested but not reviewed or committed.
-Nothing is blocked. No merge piece is complete yet; piece 1 ends at CF-B41.
+Run started 2026-12-21, stopped once at the build governor's limit, resumed the same day. In progress.
 
 ## Now
 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B39. Implementer DONE, tester PASS (847 Go tests, `== all checks passed`). Its changes are
-  uncommitted in the working tree: `web/`, `internal/http/app_store_link_test.go`.
-- Resume at: (1) check the tree still holds those changes; (2) run the reviewer on
-  `work/tasks/CF-B39.md`; (3) commit, push, set the story In Review; (4) CF-B40.
+- Current task: CF-B40, mapping Songkick's uses for the brief
 - Fix round: 0
 
 ## Done this run
@@ -25,8 +20,8 @@ Nothing is blocked. No merge piece is complete yet; piece 1 ends at CF-B41.
 - CF-B38a: passed after 2 fix rounds (843 Go tests). In round 2 the implementer's hand-back message said
   it had run the full suite; its report file says it had not. The tester's full run covers that
   tree. Trust report files and the tester's run, not hand-back messages.
-
 - CF-B38b: passed after 1 fix round (the 429 message). CF-B38 complete.
+- CF-B39: passed first time.
 
 ## Decisions and plan changes
 

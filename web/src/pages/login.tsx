@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { APP_STORE_URL } from '@/lib/app-store';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import DiscoverSection from '@/pages/discover';
 import { EmailSignIn } from '@/components/email-sign-in';
@@ -287,6 +288,12 @@ export default function LoginPage() {
               )}
             </div>
           )}
+
+          <p className="text-center text-sm">
+            <a href={APP_STORE_URL} className="text-primary hover:underline">
+              Get the iPhone app
+            </a>
+          </p>
 
           <p className="text-center text-xs text-muted-foreground">
             See{' '}
