@@ -269,6 +269,108 @@ struct ModelDecodingTests {
         ])
         #expect(!SubscribedArtist.unnamedFallback.isEmpty)
     }
+
+    // MARK: - Show status (CF-B43)
+
+    private func act(_ status: String?, from: String? = nil) -> Act {
+        Act(artist: Artist(id: "a", name: "A", genres: nil), dedupKey: "k", status: status, rescheduledFrom: from)
+    }
+
+    private func event(_ status: String?, from: String? = nil, acts: [Act] = []) -> Event {
+        Event(eventKey: "e", date: Date(), venue: "V", city: "C", state: nil, country: nil,
+              latitude: nil, longitude: nil, acts: acts, links: [], status: status, rescheduledFrom: from)
+    }
+
+    @Test func decodesEachShowStatusAndNone() throws {
+        let response = try Self.decode(ConcertsResponse.self, "show-status")
+        let events = response.events
+        #expect(events.map(\.showStatus) == [.canceled, .postponed, .rescheduled, nil])
+        #expect(events[0].acts[0].showStatus == .canceled)
+        #expect(events[2].rescheduledFrom == "2026-08-29")
+        #expect(events[2].acts[0].rescheduledFrom == "2026-08-29")
+        #expect(events[3].status == nil)
+        #expect(events[3].statusLabel == nil)
+    }
+
+    @Test func anUnknownStatusDecodesAndShowsNothing() throws {
+        let json = Data(#"{"event_key":"e","date":"2026-09-12T20:00:00Z","venue":"V","city":"C","acts":[{"artist":{"id":"a","name":"A"},"dedup_key":"k","status":"sold_out"}],"links":[],"status":"relocated"}"#.utf8)
+        let e = try Self.decoder.decode(Event.self, from: json)
+        #expect(e.status == "relocated")
+        #expect(e.showStatus == nil)
+        #expect(e.statusLabel == nil)
+        #expect(e.acts[0].statusLabel(in: e) == nil)
+        #expect(!e.isCanceled)
+    }
+
+    @Test func labelsGoWhereTheyBelong() {
+        // normal
+        let normal = event(nil, acts: [act(nil)])
+        #expect(normal.statusLabel == nil)
+        #expect(normal.acts[0].statusLabel(in: normal) == nil)
+        // all canceled: on the event only
+        let all = event("canceled", acts: [act("canceled"), act("canceled")])
+        #expect(all.statusLabel == "Canceled")
+        #expect(all.acts.allSatisfy { $0.statusLabel(in: all) == nil })
+        // one canceled act on a normal night
+        let one = event(nil, acts: [act("canceled"), act(nil)])
+        #expect(one.statusLabel == nil)
+        #expect(one.acts[0].statusLabel(in: one) == "Canceled")
+        #expect(one.acts[1].statusLabel(in: one) == nil)
+        // one canceled act on a postponed night
+        let mixed = event("postponed", acts: [act("canceled"), act("postponed")])
+        #expect(mixed.statusLabel == "Postponed")
+        #expect(mixed.acts[0].statusLabel(in: mixed) == "Canceled")
+        #expect(mixed.acts[1].statusLabel(in: mixed) == nil)
+        // a moved save: event says it, acts do not repeat it
+        let moved = event("rescheduled", from: "2027-03-04", acts: [act("rescheduled", from: "2027-03-04")])
+        #expect(ShowStatus.label(status: "rescheduled", rescheduledFrom: "2027-03-04", locale: Locale(identifier: "en_US")) == "Rescheduled from Mar 4")
+        #expect(moved.statusLabel?.hasPrefix("Rescheduled") == true)
+        #expect(moved.acts[0].statusLabel(in: moved) == nil)
+        // an act moved from a different day than its event is marked
+        let other = event("rescheduled", from: "2027-03-04", acts: [act("rescheduled", from: "2027-03-05")])
+        #expect(other.acts[0].statusLabel(in: other) != nil)
+    }
+
+    @Test func theVenueDayDoesNotShiftWithTheTimeZone() throws {
+        let en = Locale(identifier: "en_US")
+        for id in ["America/Los_Angeles", "Pacific/Auckland", "Europe/London", "Asia/Tokyo"] {
+            let tz = try #require(TimeZone(identifier: id))
+            #expect(ShowStatus.formatVenueDay("2027-03-04", timeZone: tz, locale: en) == "Mar 4", "\(id)")
+        }
+        #expect(ShowStatus.formatVenueDay("garbage") == nil)
+        #expect(ShowStatus.formatVenueDay("2027-02-31") == nil)
+    }
+
+    @Test func aCanceledEventOffersNoTicketsAndNoCalendar() {
+        let canceled = event("canceled")
+        #expect(canceled.ticketsTitle == "Event page")
+        #expect(!canceled.offersCalendar)
+        for s in [nil, "postponed", "rescheduled", "mystery"] {
+            let e = event(s)
+            #expect(e.ticketsTitle == "Tickets")
+            #expect(e.offersCalendar)
+        }
+    }
+
+    /// A notice push carries the same event_key an alert does.
+    @Test func aNoticePushOpensTheSameLinkAsAnAlert() {
+        let notice: [AnyHashable: Any] = [
+            "aps": ["alert": ["title": "Canceled", "body": "A at V, Mon, Sep 12"]],
+            "event_key": "e1", "dedup_key": "k1",
+        ]
+        #expect(PushDeepLink(userInfo: notice) == PushDeepLink(userInfo: ["event_key": "e1"]))
+        #expect(PushDeepLink(userInfo: notice)?.eventKey == "e1")
+    }
+
+    /// A feed cached by the previous build has no status keys.
+    @Test func aCachedFeedFromThePreviousVersionStillLoads() throws {
+        let old = Data(#"{"events":[{"eventKey":"e","date":"2026-09-12T20:00:00Z","venue":"V","city":"C","acts":[{"artist":{"id":"a","name":"A"},"dedupKey":"k"}],"links":[]}],"facets":{"genres":[],"venues":[]},"location":{"latitude":1,"longitude":2,"radiusMiles":50},"complete":true,"cachedAt":"2026-09-12T20:00:00Z"}"#.utf8)
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        let entry = try d.decode(SnapshotCache.Entry.self, from: old)
+        #expect(entry.events[0].status == nil)
+        #expect(entry.events[0].acts[0].status == nil)
+    }
 }
 
 /// Anchors `Bundle(for:)` to the test bundle so fixtures resolve.

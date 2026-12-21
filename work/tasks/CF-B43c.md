@@ -45,3 +45,28 @@ None.
 
 ## Invariants
 - CFI-2: nothing Spotify-specific is added. CFI-3: the app tolerates fields missing.
+
+## Changes
+- Fix round 1 (`work/reports/CF-B43c-test.md`). Outcomes wanted:
+  - A show opened from Saved shows the label Saved knows, whichever list owns the bookmark. Saving and unsaving from that
+    screen must keep reading and writing one list (`CLAUDE.md`, "An optimistic control must read and write the same
+    list"). Label data may come from the other copy; the bookmark may not.
+  - A push tap never shows a stale copy as current: reload first, or show the loaded copy and update it when the
+    reload lands. If the reload fails, open what is loaded.
+  - A push for a show that is not in the feed but is in Saved opens it from Saved. Only if neither has it does the "not in
+    your feed" banner appear, and it appears on an empty feed too.
+  - A tap that launches the app from closed opens the show once the person is signed in and the lists have loaded.
+    First show by a test that it is lost today; if it is not, say so and change nothing.
+  - Keep the tester's tests. Add one for each outcome.
+- Decided: a push covering several shows opens the first by date. No list screen.
+- Fix round 2, the last (`work/reports/CF-B43c-test.md`, "Round 2", and `work/reports/CF-B43c-review.md`). Build all of it:
+  - **Which status shows on the detail screen:** the review's rule. Per act, matched by `dedupKey`, from the most recently read
+    list holding that act, where no status means normal; the pushed copy only if no list holds the act. The event's status
+    is worked out from the merged acts by the server's rule (`eventStatus`, `internal/concerts/events.go`), never copied.
+    `rescheduled_from` per act from Saved, reading "rescheduled" only if the status is otherwise normal. Read time as the
+    review defines it.
+  - The tester's five problems, and both review blockers.
+  - The four "Should fix". For a tap on a loaded show: open it at once, then reload and update.
+  - Tests: the tester's; one canceled act beside one still on, opened from Saved (tickets and calendar stay, the act is marked);
+    two taps in quick succession open only the second; a bookmark tap does not change which copy counts as newer;
+    an interrupted Saved load leaves no error.

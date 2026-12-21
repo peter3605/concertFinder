@@ -458,7 +458,16 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   single-act show the event with it — leaves that screen falling back to the
   pushed copy whose bookmark is still filled. The Saved tab therefore keeps an
   unsaved card until the next `load()`, reading "Not saved", which is also the
-  only way an accidental unsave is undoable.
+  only way an accidental unsave is undoable. **Labels are the other half, and
+  they are not the owner's alone** (CF-B43): flags, acts, links and the write
+  come from the owner, but a show's status is settled across the lists by
+  `EventStores.labelled`. An act's status is the one in the most recently read
+  list holding that act (`EventStore.readAt`, the time the request was *sent*,
+  set only on success, never by a bookmark tap), where no status means normal
+  and not "unknown"; `rescheduled_from` comes from Saved however old that copy
+  is; the event's status is worked out again from the acts of every list by the
+  server's rule (most alive wins), never copied, because a list can hold fewer
+  acts than the night has. A third list must supply `readAt`.
 - **`GET /api/discover` is the one concert endpoint a stranger can call, and
   what makes that safe is what it cannot do.** It is served entirely from
   `concert_cache` (`db.ScanCachedConcerts` over the `tm:` prefix that

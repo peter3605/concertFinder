@@ -65,7 +65,11 @@ In this order. If 1.1.0 is still in review, wait for it first.
   don't say. Good: the card carries the label. If search leaves canceled events out, tell the next session:
   canceled shows would then vanish instead of being marked, and no notice would be sent.
 
+- [ ] CF-B45: share a show from the site and paste the link into Messages. Good: a preview with the show's name and day,
+  and the page opens signed out.
+
 ## iOS 1.3.0
 
 - [ ] CF-B43: with 1.3.0 on a phone and push on, the next time a show you saved is canceled or postponed: one push, and
-  tapping it opens that show with its label.
+  tapping it opens that show with its label. Try one tap with the app
+  fully closed too: it should open the show, not just the feed.

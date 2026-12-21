@@ -261,6 +261,9 @@ struct FeedView: View {
         ContentUnavailableView {
             Label(emptyTitle, systemImage: hasLoadFailure ? "exclamationmark.triangle" : "music.mic")
         } description: {
+            if model.missingDeepLinkEvent {
+                InfoBanner(kind: .missingEvent)
+            }
             if let error = model.error {
                 Text(error.userMessage)
             } else if !model.complete {

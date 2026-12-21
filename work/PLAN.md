@@ -47,9 +47,10 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B42c | Alerts for picks: app | CF-B42a | todo |
 | CF-B43a | Show status and notices: server and email | | done |
 | CF-B43b | Show status: site, and server cleanup | CF-B43a | done |
-| CF-B43c | Show status: app | CF-B43a | in progress |
+| CF-B43c | Show status: app | CF-B43a | done |
 | CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43a | todo |
-| CF-B45 | Share a show | CF-B38b, CF-B43a | todo |
+| CF-B45a | Share a show: server page and site | CF-B38b, CF-B43a | in progress |
+| CF-B45b | Share a show: app | CF-B45a | todo |
 
 ## Phase C: the larger ones, and the release
 
@@ -64,7 +65,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 `main` deploys on every merge, so Peter merges the branch in three pieces, in order:
 
 1. **Through CF-B41.** Deploy, then archive and submit 1.2.0 from `main`.
-2. **Through CF-B45.** Server and site go live; the app's half waits for 1.3.0.
+2. **Through CF-B45b.** Server and site go live; the app's half waits for 1.3.0.
 3. **The rest.** Deploy, then archive and submit 1.3.0 from `main`.
 
 So each piece must stand on its own: after Phase A no commit may assume a later one, and no server

@@ -60,6 +60,13 @@ struct Act: Codable, Hashable, Identifiable, Sendable {
     /// computed by an older build carries none at all, and `/api/discover`
     /// has no user to say it about.
     var reason: String?
+    /// "canceled", "postponed" or "rescheduled"; absent for a normal show
+    /// (CF-B43). Kept as the raw string and read through `showStatus`, so a
+    /// value a later server sends shows nothing instead of failing the feed.
+    var status: String?
+    /// The venue day ("2006-01-02") a saved show was first saved on, when it
+    /// has moved since. Saved list only.
+    var rescheduledFrom: String?
 
     var id: String { dedupKey }
     var isSaved: Bool { saved ?? false }
@@ -71,6 +78,16 @@ struct Act: Codable, Hashable, Identifiable, Sendable {
     }
 
     var billingSlot: Billing? { billing.flatMap(Billing.init(rawValue:)) }
+
+    var showStatus: ShowStatus? { ShowStatus(raw: status) }
+
+    /// The label this act carries on its own: only when it differs from the
+    /// event's, so a night that is all canceled says so once.
+    func statusLabel(in event: Event) -> String? {
+        guard let own = ShowStatus.label(status: status, rescheduledFrom: rescheduledFrom) else { return nil }
+        if own == event.statusLabel { return nil }
+        return own
+    }
 }
 
 /// One show — one card, one night out.
@@ -103,8 +120,18 @@ struct Event: Codable, Hashable, Identifiable, Sendable {
     /// Ticketmaster's own classification rather than a guess from the name.
     /// Sparse: `nil`/false means "not marked", not "definitely not one".
     var isFestival: Bool?
+    /// See `Act.status`.
+    var status: String?
+    var rescheduledFrom: String?
 
     var id: String { eventKey }
+
+    var showStatus: ShowStatus? { ShowStatus(raw: status) }
+    var statusLabel: String? { ShowStatus.label(status: status, rescheduledFrom: rescheduledFrom) }
+    var isCanceled: Bool { showStatus == .canceled }
+    /// A canceled show has nothing to buy: its links are an event page.
+    var ticketsTitle: String { isCanceled ? "Event page" : "Tickets" }
+    var offersCalendar: Bool { !isCanceled }
 
     var location: String {
         guard let state, !state.isEmpty else { return city }
@@ -419,5 +446,58 @@ struct Filters: Codable, Equatable, Sendable {
         if !dateTo.isEmpty { items.append(.init(name: "date_to", value: dateTo)) }
         if weekday != .all { items.append(.init(name: "weekday", value: weekday.rawValue)) }
         return items
+    }
+}
+
+/// What a show's status reads as (CF-B43, docs/specs/show-status.md). The
+/// site's twin is web/src/lib/show-status.ts.
+enum ShowStatus: String, Sendable {
+    case canceled
+    case postponed
+    case rescheduled
+
+    init?(raw: String?) {
+        guard let raw else { return nil }
+        // The server sends "canceled"; accept the other spelling as the spec does.
+        let value = raw.lowercased() == "cancelled" ? "canceled" : raw.lowercased()
+        self.init(rawValue: value)
+    }
+
+    var word: String {
+        switch self {
+        case .canceled: "Canceled"
+        case .postponed: "Postponed"
+        case .rescheduled: "Rescheduled"
+        }
+    }
+
+    /// Nil for a normal or unknown status: nothing is shown.
+    static func label(status: String?, rescheduledFrom: String?, timeZone: TimeZone = .current,
+                      locale: Locale = .current) -> String? {
+        guard let s = ShowStatus(raw: status) else { return nil }
+        if s == .rescheduled, let from = rescheduledFrom,
+           let day = formatVenueDay(from, timeZone: timeZone, locale: locale) {
+            return "Rescheduled from \(day)"
+        }
+        return s.word
+    }
+
+    /// "2027-03-04" as "Mar 4". A venue day, not an instant: the parts are put
+    /// together and formatted in one zone, so the answer does not depend on
+    /// where the phone is.
+    static func formatVenueDay(_ day: String, timeZone: TimeZone = .current,
+                               locale: Locale = .current) -> String? {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, day.count == 10 else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        guard let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)),
+              calendar.component(.day, from: date) == parts[2] else { return nil }
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = timeZone
+        f.locale = locale
+        f.setLocalizedDateFormatFromTemplate("MMMd")
+        return f.string(from: date)
     }
 }

@@ -5,7 +5,7 @@ The agent loop's work on the post-launch milestone (`work/PLAN.md`). Draft: merg
 - [x] CF-B40 Remove Songkick
 - [x] CF-B41 Prepare iOS 1.2.0
 - [ ] CF-B42 Offer alerts when someone picks an artist
-- [ ] CF-B43 Canceled, postponed and rescheduled shows
+- [x] CF-B43 Canceled, postponed and rescheduled shows
 - [ ] CF-B44 On-sale reminders
 - [ ] CF-B45 Share a show
 - [ ] CF-B46 iOS widget

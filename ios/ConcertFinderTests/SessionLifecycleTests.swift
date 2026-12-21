@@ -1,4 +1,8 @@
 import Foundation
+import Network
+import SwiftUI
+import UIKit
+import Vision
 import Testing
 
 @testable import ConcertFinder
@@ -14,10 +18,14 @@ final class StubURLProtocol: URLProtocol {
     struct Route: Sendable {
         let status: Int
         let body: Data
+        /// Seconds to wait before answering, for a test that needs a request
+        /// genuinely in flight.
+        let delay: TimeInterval
 
-        init(status: Int, json: String = "") {
+        init(status: Int, json: String = "", delay: TimeInterval = 0) {
             self.status = status
             self.body = Data(json.utf8)
+            self.delay = delay
         }
     }
 
@@ -91,12 +99,28 @@ final class StubURLProtocol: URLProtocol {
             httpVersion: "HTTP/1.1",
             headerFields: ["Content-Type": "application/json"]
         )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: route.body)
-        client?.urlProtocolDidFinishLoading(self)
+        nonisolated(unsafe) let me = self
+        let answer = {
+            guard !me.stopped.value else { return }
+            me.client?.urlProtocol(me, didReceive: response, cacheStoragePolicy: .notAllowed)
+            me.client?.urlProtocol(me, didLoad: route.body)
+            me.client?.urlProtocolDidFinishLoading(me)
+        }
+        if route.delay > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + route.delay, execute: answer)
+        } else {
+            answer()
+        }
     }
 
-    override func stopLoading() {}
+    final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var flag = false
+        var value: Bool { get { lock.withLock { flag } } set { lock.withLock { flag = newValue } } }
+    }
+    let stopped = Flag()
+
+    override func stopLoading() { stopped.value = true }
 }
 
 actor StubTokenStore: TokenStore {
@@ -735,5 +759,640 @@ struct SessionLifecycleTests {
 
         #expect(Self.subscribedNames() == ["Fugazi"])
         #expect(model.error == nil)
+    }
+
+    // MARK: - CF-B43: show status on the screens a tap opens
+
+    private static func oneShow(
+        key: String = "evt-1", dedupKey: String = "d1", status: String? = nil, from: String? = nil
+    ) -> String {
+        let extra = (status.map { ", \"status\": \"\($0)\"" } ?? "")
+            + (from.map { ", \"rescheduled_from\": \"\($0)\"" } ?? "")
+        return """
+        {
+          "location": {"latitude": 38.9, "longitude": -77.0, "radius_miles": 50},
+          "count": 1,
+          "events": [{
+            "event_key": "\(key)", "date": "2099-06-01T20:00:00Z",
+            "venue": "Black Cat", "city": "Washington", "state": "DC",
+            "acts": [{"artist": {"id": "a1", "name": "Turnstile"}, "dedup_key": "\(dedupKey)", "saved": true\(extra)}],
+            "links": [{"source": "ticketmaster", "url": "https://www.ticketmaster.com/event/x"}]\(extra)
+          }],
+          "facets": {"genres": [], "venues": []},
+          "computed_at": "2099-05-30T12:00:00Z", "refreshing": false, "complete": true
+        }
+        """
+    }
+
+    /// Both lists loaded with the given bodies.
+    @MainActor
+    private static func models(feed feedJSON: String, saved savedJSON: String) async -> (FeedModel, SavedModel, APIClient) {
+        signedInRoutes()
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 200, json: feedJSON)
+        StubURLProtocol.routes["/api/me/saved-concerts"] = .init(status: 200, json: savedJSON)
+        let api = StubURLProtocol.makeClient(tokens: StubTokenStore())
+        let feed = FeedModel(api: api)
+        let saved = SavedModel(api: api)
+        await feed.load()
+        await saved.load()
+        return (feed, saved, api)
+    }
+
+    /// The words the real detail screen draws, read back off its pixels. The
+    /// screen picks its copy of the event in a private property, so asserting
+    /// on a model would miss which copy it shows.
+    @MainActor
+    private static func detailText(_ event: Event, feed: FeedModel, saved: SavedModel, api: APIClient) throws -> String {
+        let auth = AuthController(api: api, tokens: KeychainTokenStore(), baseURL: URL(string: "https://stub.invalid")!)
+        return try drawnText(of: EventDetailView(event: event)
+            .environment(auth).environment(feed).environment(saved))
+    }
+
+    @MainActor
+    private static func drawnText<V: View>(of content: V) throws -> String {
+        let root = content.environment(\.colorScheme, .light)
+        let size = CGSize(width: 400, height: 900)
+        let controller = UIHostingController(rootView: root)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        controller.view.frame = window.bounds
+        controller.view.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            controller.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: try #require(image.cgImage)).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    }
+
+    /// The control for the tests below: a normal show offers both.
+    @Test @MainActor func theDetailScreenOfANormalShowOffersTicketsAndCalendar() async throws {
+        let (feed, saved, api) = await Self.models(feed: Self.oneShow(), saved: Self.oneShow())
+        let text = try Self.detailText(try #require(saved.events.first), feed: feed, saved: saved, api: api)
+        #expect(text.contains("Tickets"), "\(text)")
+        #expect(text.contains("Add to Calendar"), "\(text)")
+        #expect(!text.contains("Canceled"), "\(text)")
+    }
+
+    @Test @MainActor func aCanceledShowOnlySavedHoldsOpensWithItsLabelAndNoTickets() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.concertsJSON, saved: Self.oneShow(key: "evt-saved-only", dedupKey: "d9", status: "canceled"))
+        let text = try Self.detailText(try #require(saved.events.first), feed: feed, saved: saved, api: api)
+        #expect(text.contains("Canceled"), "\(text)")
+        #expect(text.contains("Event page"), "\(text)")
+        #expect(text.contains("Directions"), "\(text)")
+        #expect(!text.contains("Tickets"), "\(text)")
+        #expect(!text.contains("Add to Calendar"), "\(text)")
+    }
+
+    /// `rescheduled_from` is sent on the saved list only, so when the feed
+    /// holds the show too its copy has no label to give.
+    @Test @MainActor func aMovedSaveTheFeedAlsoHoldsOpensFromSavedWithItsLabel() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.oneShow(), saved: Self.oneShow(status: "rescheduled", from: "2099-05-04"))
+        let pushed = try #require(saved.events.first)
+        #expect(pushed.statusLabel?.hasPrefix("Rescheduled") == true)
+        let text = try Self.detailText(pushed, feed: feed, saved: saved, api: api)
+        #expect(text.contains("Rescheduled"), "\(text)")
+    }
+
+    /// A notice exists because the status changed after the feed was last
+    /// read, and the key does not change with it: the loaded copy is stale.
+    @Test @MainActor func aNoticeTapOnAnAlreadyLoadedShowShowsItsNewStatus() async throws {
+        let (feed, saved, api) = await Self.models(feed: Self.oneShow(), saved: Self.oneShow())
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 200, json: Self.oneShow(status: "canceled"))
+        let link = try #require(PushDeepLink(userInfo: ["event_key": "evt-1"]))
+
+        await feed.openEvent(withKey: link.eventKey)
+
+        #expect(feed.path.count == 1)
+        let text = try Self.detailText(try #require(feed.events.first), feed: feed, saved: saved, api: api)
+        #expect(text.contains("Canceled"), "\(text)")
+        #expect(!text.contains("Add to Calendar"), "\(text)")
+    }
+
+    /// A notice whose show has since moved names a key no list holds.
+    @Test @MainActor func aNoticeTapOnAShowThatMovedSaysSo() async throws {
+        let (feed, _, _) = await Self.models(
+            feed: Self.oneShow(key: "evt-new-day"), saved: Self.oneShow(key: "evt-new-day"))
+
+        await feed.openEvent(withKey: "evt-old-day")
+
+        #expect(feed.path.count == 0)
+        #expect(feed.missingDeepLinkEvent)
+    }
+
+    /// A notice for a saved show the feed does not hold opens it from Saved,
+    /// with the label Saved knows.
+    @Test @MainActor func aNoticeForASavedShowOutsideTheFeedOpensItFromSaved() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.concertsJSON, saved: Self.oneShow(key: "evt-saved-only", dedupKey: "d9", status: "canceled"))
+
+        await feed.openEvent(withKey: "evt-saved-only", saved: saved)
+
+        #expect(!feed.missingDeepLinkEvent)
+        #expect(feed.path.count == 1)
+        let text = try Self.detailText(try #require(saved.events.first), feed: feed, saved: saved, api: api)
+        #expect(text.contains("Canceled"), "\(text)")
+    }
+
+    @Test @MainActor func aNoticeTapWhoseReloadFailsOpensWhatIsLoaded() async throws {
+        let (feed, saved, _) = await Self.models(feed: Self.oneShow(), saved: Self.oneShow())
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 500)
+
+        await feed.openEvent(withKey: "evt-1", saved: saved)
+
+        #expect(feed.path.count == 1)
+        #expect(!feed.missingDeepLinkEvent)
+    }
+
+    /// Neither list has it, and the feed is empty: the banner must still show.
+    @Test @MainActor func theMissingShowBannerShowsOnAnEmptyFeed() async throws {
+        FirstRunTracker.markCompleted()
+        defer { FirstRunTracker.reset() }
+        let empty = Self.oneShow().replacingOccurrences(of: "\"count\": 1", with: "\"count\": 0")
+        let (feed, saved, api) = await Self.models(feed: Self.emptyFeedJSON(from: empty), saved: Self.emptyFeedJSON(from: empty))
+        await feed.openEvent(withKey: "nope", saved: saved)
+        #expect(feed.events.isEmpty)
+        #expect(feed.missingDeepLinkEvent)
+        let auth = AuthController(api: api, tokens: KeychainTokenStore(), baseURL: URL(string: "https://stub.invalid")!)
+        let text = try Self.drawnText(of: FeedView()
+            .environment(auth).environment(feed).environment(saved)
+            .environment(AppContainer()).environment(PushRegistrar(api: api)))
+        #expect(text.contains("Show not in your feed"), "\(text)")
+    }
+
+    private static func emptyFeedJSON(from _: String) -> String {
+        """
+        {"location": {"latitude": 38.9, "longitude": -77.0, "radius_miles": 50}, "count": 0, "events": [],
+         "facets": {"genres": [], "venues": []}, "computed_at": "2099-05-30T12:00:00Z", "refreshing": false, "complete": true}
+        """
+    }
+
+    /// A tap that launches the app can reach the delegate before the scene has
+    /// given it the container.
+    @Test @MainActor func aTapBeforeTheContainerExistsIsDeliveredWhenItDoes() async throws {
+        let delegate = AppDelegate()
+        delegate.deliver(eventKey: "evt-1")
+        let container = AppContainer()
+        delegate.container = container
+        #expect(container.pendingEventKey == "evt-1")
+    }
+
+    // MARK: - CF-B43 round 1: copies that disagree, and a held push key
+
+    /// Saved was read later than the feed, and the person tapped the Saved card.
+    @Test @MainActor func aShowSavedKnowsIsCanceledDoesNotOpenWithTheFeedsOlderPostponed() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.oneShow(status: "postponed"), saved: Self.oneShow(status: "canceled"))
+        let text = try Self.detailText(try #require(saved.events.first), feed: feed, saved: saved, api: api)
+        #expect(text.contains("Canceled"), "\(text)")
+        #expect(!text.contains("Postponed"), "\(text)")
+        #expect(!text.contains("Add to Calendar"), "\(text)")
+    }
+
+    /// Back on sale: Saved's newer copy is normal, the feed's is not.
+    @Test @MainActor func aShowBackToNormalInSavedDoesNotOpenAsCanceled() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.oneShow(status: "canceled"), saved: Self.oneShow())
+        let text = try Self.detailText(try #require(saved.events.first), feed: feed, saved: saved, api: api)
+        #expect(!text.contains("Canceled"), "\(text)")
+        #expect(text.contains("Tickets"), "\(text)")
+    }
+
+    /// The tap has just reloaded the feed, which says normal. The older copy in
+    /// Saved must not put its label back.
+    @Test @MainActor func aPushTapOnAShowBackToNormalDoesNotShowSavedsOldLabel() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.oneShow(status: "canceled"), saved: Self.oneShow(status: "canceled"))
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 200, json: Self.oneShow())
+        StubURLProtocol.routes["/api/me/saved-concerts"] = .init(status: 200, json: Self.oneShow())
+
+        await feed.openEvent(withKey: "evt-1", saved: saved)
+
+        #expect(feed.path.count == 1)
+        let text = try Self.detailText(try #require(feed.events.first), feed: feed, saved: saved, api: api)
+        #expect(!text.contains("Canceled"), "\(text)")
+        #expect(text.contains("Tickets"), "\(text)")
+    }
+
+    /// The feed sends the status of a rescheduled show, never the day it moved
+    /// from, so both copies have a status and only Saved has the whole label.
+    @Test @MainActor func aMovedSaveKeepsItsOldDayWhenTheFeedSaysRescheduledToo() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.oneShow(status: "rescheduled"), saved: Self.oneShow(status: "rescheduled", from: "2099-05-04"))
+        let text = try Self.detailText(try #require(saved.events.first), feed: feed, saved: saved, api: api)
+        #expect(text.contains("Rescheduled from"), "\(text)")
+    }
+
+    /// A real container whose API is a closed port on this machine.
+    @MainActor
+    private static func offlineContainer() throws -> AppContainer {
+        setenv("CF_UI_TEST_API_BASE_URL", "https://127.0.0.1:1", 1)
+        defer { unsetenv("CF_UI_TEST_API_BASE_URL") }
+        let container = AppContainer()
+        try #require(container.baseURL.port == 1)
+        return container
+    }
+
+    /// `onSignOut` is what signing out and an expired session both run, so it
+    /// is also what stands between two accounts on one phone.
+    @Test @MainActor func signingOutDropsAHeldPushKey() async throws {
+        let container = try Self.offlineContainer()
+        await container.start()
+        container.pendingEventKey = "evt-of-the-first-account"
+        container.selectedTab = .settings
+
+        let signOut = try #require(container.auth.onSignOut)
+        await signOut()
+
+        #expect(container.selectedTab == .feed, "the control: the teardown ran")
+        #expect(container.pendingEventKey == nil)
+    }
+
+    /// The session ends while a tap is being opened: the next account must not
+    /// be told that the first one's show is missing.
+    @Test @MainActor func aTapInterruptedBySignOutLeavesNoBanner() async throws {
+        let (feed, saved, _) = await Self.models(feed: Self.concertsJSON, saved: Self.savedJSON)
+        let opening = Task { @MainActor in await feed.openEvent(withKey: "evt-gone", saved: saved) }
+        await Task.yield()
+        opening.cancel()
+        feed.reset()
+        saved.reset()
+        await opening.value
+
+        #expect(!feed.missingDeepLinkEvent)
+        #expect(feed.path.count == 0)
+    }
+
+    // MARK: - CF-B43 round 2: which copy counts as newer, and taps in a row
+
+    /// One night with the given acts as `(dedup key, name, status)`, in either
+    /// list's response shape.
+    private static func night(
+        _ acts: [(String, String, String?)], key: String = "evt-1", status: String? = nil, saved: Bool = true
+    ) -> String {
+        let actJSON = acts.map { dedup, name, st in
+            "{\"artist\": {\"id\": \"id-\(dedup)\", \"name\": \"\(name)\"}, \"dedup_key\": \"\(dedup)\", \"saved\": \(saved)"
+                + (st.map { ", \"status\": \"\($0)\"" } ?? "") + "}"
+        }.joined(separator: ",")
+        return """
+        {
+          "location": {"latitude": 38.9, "longitude": -77.0, "radius_miles": 50},
+          "count": 1,
+          "events": [{
+            "event_key": "\(key)", "date": "2099-06-01T20:00:00Z",
+            "venue": "Black Cat", "city": "Washington", "state": "DC",
+            "acts": [\(actJSON)],
+            "links": [{"source": "ticketmaster", "url": "https://www.ticketmaster.com/event/x"}]\(status.map { ", \"status\": \"\($0)\"" } ?? "")
+          }],
+          "facets": {"genres": [], "venues": []},
+          "computed_at": "2099-05-30T12:00:00Z", "refreshing": false, "complete": true
+        }
+        """
+    }
+
+    /// The feed holds the whole night (one act canceled, one on, so the event
+    /// is normal); Saved holds only the canceled act, so its event says
+    /// "canceled". Saved is the newer list.
+    @Test @MainActor func aCanceledActBesideALiveOneKeepsTheTicketsFromEitherTab() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.night([("dA", "Band A", "canceled"), ("dB", "Band B", nil)]),
+            saved: Self.night([("dA", "Band A", "canceled")], status: "canceled"))
+        for opened in [try #require(saved.events.first), try #require(feed.events.first)] {
+            let text = try Self.detailText(opened, feed: feed, saved: saved, api: api)
+            #expect(text.contains("Tickets"), "\(text)")
+            #expect(text.contains("Add to Calendar"), "\(text)")
+            #expect(text.contains("Canceled"), "the canceled act is marked: \(text)")
+            #expect(!text.contains("Event page"), "\(text)")
+        }
+    }
+
+    /// The same night with both acts canceled is canceled.
+    @Test @MainActor func everyActCanceledMakesTheEventCanceledAcrossTheLists() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.night([("dA", "Band A", "canceled"), ("dB", "Band B", "canceled")], status: "canceled"),
+            saved: Self.night([("dA", "Band A", "canceled")], status: "canceled"))
+        let text = try Self.detailText(try #require(saved.events.first), feed: feed, saved: saved, api: api)
+        #expect(text.contains("Event page"), "\(text)")
+        #expect(!text.contains("Add to Calendar"), "\(text)")
+    }
+
+    /// A bookmark tap reads nothing, so it must not make its list the newer.
+    @Test @MainActor func aBookmarkTapDoesNotChangeWhichCopyIsNewer() async throws {
+        let (feed, saved, api) = await Self.models(
+            feed: Self.oneShow(status: "postponed"), saved: Self.oneShow(status: "canceled"))
+        StubURLProtocol.routes["/api/me/saved-concerts/d1"] = .init(status: 200)
+        let before = feed.readAt
+        #expect(before != nil)
+        #expect(saved.readAt != nil)
+        #expect(try #require(saved.readAt) > #require(before))
+
+        await feed.toggleSave(act: try #require(feed.events.first?.acts.first))
+
+        #expect(feed.readAt == before)
+        let text = try Self.detailText(try #require(saved.events.first), feed: feed, saved: saved, api: api)
+        #expect(text.contains("Canceled"), "\(text)")
+        #expect(!text.contains("Postponed"), "\(text)")
+    }
+
+    /// `rescheduled_from` comes from Saved however old its copy is.
+    @Test @MainActor func theMovedDayComesFromSavedEvenWhenTheFeedIsNewer() async throws {
+        let (feed, saved, _) = await Self.models(
+            feed: Self.oneShow(), saved: Self.oneShow(status: "rescheduled", from: "2099-05-04"))
+        // The feed is read again after Saved and says nothing about the show.
+        await feed.load()
+        let own = try #require(feed.events.first)
+        let copies = [ListCopy(event: own, readAt: feed.readAt, sendsMovedDay: false),
+                      ListCopy(event: try #require(saved.events.first), readAt: saved.readAt, sendsMovedDay: true)]
+        let shown = EventStores.labelled(own, among: copies)
+        #expect(shown.statusLabel?.hasPrefix("Rescheduled from") == true, "\(String(describing: shown.statusLabel))")
+        #expect(shown.acts.first?.status == "rescheduled")
+
+        // A cancellation in the newest copy outranks the moved day.
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 200, json: Self.oneShow(status: "canceled"))
+        await feed.load()
+        let canceled = EventStores.labelled(
+            try #require(feed.events.first),
+            among: [ListCopy(event: try #require(feed.events.first), readAt: feed.readAt, sendsMovedDay: false), copies[1]])
+        #expect(canceled.statusLabel == "Canceled")
+    }
+
+    /// No list holds the show: the copy the screen was pushed with is all there is.
+    @Test @MainActor func aShowNoListHoldsKeepsThePushedLabel() async throws {
+        let (feed, _, _) = await Self.models(feed: Self.oneShow(status: "postponed"), saved: Self.oneShow())
+        let pushed = try #require(feed.events.first)
+        #expect(EventStores.labelled(pushed, among: []).statusLabel == "Postponed")
+    }
+
+    private static let twoShowsFeed = """
+    {
+      "location": {"latitude": 38.9, "longitude": -77.0, "radius_miles": 50},
+      "count": 2,
+      "events": [
+        {"event_key": "evt-1", "date": "2099-06-01T20:00:00Z", "venue": "Black Cat", "city": "Washington", "state": "DC",
+         "acts": [{"artist": {"id": "a1", "name": "Turnstile"}, "dedup_key": "d1"}], "links": []},
+        {"event_key": "evt-2", "date": "2099-06-02T20:00:00Z", "venue": "9:30 Club", "city": "Washington", "state": "DC",
+         "acts": [{"artist": {"id": "a2", "name": "Bikini Kill"}, "dedup_key": "d2"}], "links": []}
+      ],
+      "facets": {"genres": [], "venues": []},
+      "computed_at": "2099-05-30T12:00:00Z", "refreshing": false, "complete": true
+    }
+    """
+
+    @MainActor private static func pathHolds(_ feed: FeedModel, _ key: String) throws -> Bool {
+        let data = try JSONEncoder().encode(try #require(feed.path.codable))
+        return String(decoding: data, as: UTF8.self).contains(key)
+    }
+
+    /// A show the feed holds opens at once; the reload comes after.
+    @Test @MainActor func aTapOnALoadedShowOpensBeforeTheReloadLands() async throws {
+        let (feed, saved, _) = await Self.models(feed: Self.twoShowsFeed, saved: Self.oneShow())
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 200, json: Self.twoShowsFeed, delay: 0.6)
+        let opening = Task { @MainActor in await feed.openEvent(withKey: "evt-1", saved: saved) }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(feed.path.count == 1, "opened while the reload is still in flight")
+        await opening.value
+        #expect(feed.path.count == 1)
+        #expect(!feed.missingDeepLinkEvent)
+    }
+
+    /// The reload drops the show from the feed: Saved is read too, and no banner.
+    @Test @MainActor func aReloadThatDropsTheShowReadsSavedAndShowsNoBanner() async throws {
+        let (feed, saved, _) = await Self.models(feed: Self.twoShowsFeed, saved: Self.oneShow())
+        let before = try #require(saved.readAt)
+        StubURLProtocol.routes["/api/me/concerts"] = .init(
+            status: 200, json: Self.night([("d2", "Bikini Kill", nil)], key: "evt-2"))
+
+        await feed.openEvent(withKey: "evt-1", saved: saved)
+
+        #expect(feed.path.count == 1)
+        #expect(!feed.missingDeepLinkEvent)
+        #expect(try #require(saved.readAt) > before, "Saved was read again")
+    }
+
+    /// Two taps in a row: only the second show is open.
+    @Test @MainActor func twoTapsInARowOpenOnlyTheSecond() async throws {
+        let (feed, saved, _) = await Self.models(feed: Self.twoShowsFeed, saved: Self.oneShow())
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 200, json: Self.twoShowsFeed, delay: 0.5)
+        let first = Task { @MainActor in await feed.openEvent(withKey: "evt-1", saved: saved) }
+        try await Task.sleep(for: .milliseconds(100))
+        let second = Task { @MainActor in await feed.openEvent(withKey: "evt-2", saved: saved) }
+        await first.value
+        await second.value
+
+        #expect(feed.path.count == 1)
+        #expect(try Self.pathHolds(feed, "evt-2"))
+        #expect(!(try Self.pathHolds(feed, "evt-1")))
+        #expect(!feed.missingDeepLinkEvent)
+    }
+
+    /// The first tap names a show nothing holds and is still reloading when the
+    /// second arrives: it must not push anything or raise the banner after.
+    @Test @MainActor func aFirstTapForAMissingShowRaisesNoBannerUnderTheSecond() async throws {
+        let (feed, saved, _) = await Self.models(feed: Self.twoShowsFeed, saved: Self.oneShow())
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 200, json: Self.twoShowsFeed, delay: 0.5)
+        let first = Task { @MainActor in await feed.openEvent(withKey: "evt-gone", saved: saved) }
+        try await Task.sleep(for: .milliseconds(100))
+        let second = Task { @MainActor in await feed.openEvent(withKey: "evt-2", saved: saved) }
+        await first.value
+        await second.value
+
+        #expect(feed.path.count == 1)
+        #expect(try Self.pathHolds(feed, "evt-2"))
+        #expect(!feed.missingDeepLinkEvent)
+    }
+
+    /// A Saved read cancelled by a tap taking over is not an error.
+    @Test @MainActor func anInterruptedSavedLoadLeavesNoError() async throws {
+        let (_, saved, _) = await Self.models(feed: Self.concertsJSON, saved: Self.savedJSON)
+        saved.reset()
+        let loading = Task { @MainActor in await saved.load() }
+        loading.cancel()
+        await loading.value
+        #expect(saved.error == nil)
+        #expect(!saved.isLoading)
+    }
+
+    /// The view half of a tap that launches the app: the key is there before
+    /// the tabs are. It is opened once, and the tabs coming back do not open
+    /// it again. Nothing can load here, so "opened" shows as the banner.
+    @Test @MainActor func aKeySetBeforeTheTabsAppearIsOpenedOnce() async throws {
+        let container = try Self.offlineContainer()
+        container.pendingEventKey = "evt-1"
+
+        func showTabs(for limit: Duration, until done: () -> Bool) async throws {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+            window.rootViewController = UIHostingController(rootView: MainTabView(api: container.api, baseURL: container.baseURL)
+                .environment(container.theme).environment(container.auth).environment(container.feed)
+                .environment(container.saved).environment(container.artists).environment(container.location)
+                .environment(container.discover).environment(container.push).environment(container.picks)
+                .environment(container.onboarding).environment(container))
+            window.isHidden = false
+            let clock = ContinuousClock()
+            let end = clock.now + limit
+            while !done(), clock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        try await showTabs(for: .seconds(20)) { container.pendingEventKey == nil }
+        #expect(container.pendingEventKey == nil)
+        #expect(container.feed.missingDeepLinkEvent, "the tap was tried")
+
+        container.feed.dismissMissingDeepLink()
+        try await showTabs(for: .seconds(1)) { container.feed.missingDeepLinkEvent }
+        #expect(!container.feed.missingDeepLinkEvent, "the same tap was opened again")
+    }
+
+    // MARK: - CF-B43 round 3: the same rules through the real tabs and the disk feed
+
+    /// A server on this machine that accepts a connection and never answers,
+    /// or hangs up after `closeAfter`: a request that is really in flight.
+    private final class SilentServer: @unchecked Sendable {
+        private let queue = DispatchQueue(label: "silent-server")
+        private let listener: NWListener
+        private var held: [NWConnection] = []
+
+        init(closeAfter: TimeInterval? = nil) throws {
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            listener = try NWListener(using: parameters)
+            listener.newConnectionHandler = { [weak self] connection in
+                guard let self else { return }
+                self.held.append(connection)
+                connection.start(queue: self.queue)
+                if let closeAfter {
+                    self.queue.asyncAfter(deadline: .now() + closeAfter) { connection.cancel() }
+                }
+            }
+            listener.start(queue: queue)
+        }
+
+        func port() async throws -> UInt16 {
+            for _ in 0..<200 {
+                if let port = listener.port?.rawValue, port != 0 { return port }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            throw CocoaError(.featureUnsupported)
+        }
+
+        func stop() {
+            queue.sync { held.forEach { $0.cancel() } }
+            listener.cancel()
+        }
+    }
+
+    @MainActor private static func container(on server: SilentServer) async throws -> AppContainer {
+        let port = try await server.port()
+        setenv("CF_UI_TEST_API_BASE_URL", "https://127.0.0.1:\(port)", 1)
+        defer { unsetenv("CF_UI_TEST_API_BASE_URL") }
+        let container = AppContainer()
+        try #require(container.baseURL.port == Int(port))
+        return container
+    }
+
+    @MainActor private static func storeOnDisk(_ json: String) async throws {
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 200, json: json)
+        let response = try await StubURLProtocol.makeClient(tokens: StubTokenStore()).concerts(filters: .empty)
+        await SnapshotCache.shared.store(response)
+    }
+
+    @MainActor private static func tabs(_ container: AppContainer) -> UIWindow {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 900))
+        window.rootViewController = UIHostingController(rootView: MainTabView(api: container.api, baseURL: container.baseURL)
+            .environment(container.theme).environment(container.auth).environment(container.feed)
+            .environment(container.saved).environment(container.artists).environment(container.location)
+            .environment(container.discover).environment(container.push).environment(container.picks)
+            .environment(container.onboarding).environment(container))
+        window.isHidden = false
+        return window
+    }
+
+    @MainActor private static func waitUntil(_ limit: Duration = .seconds(20), _ done: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let end = clock.now + limit
+        while !done(), clock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    /// A tap that launched the app: the key is set before the tabs, the feed
+    /// comes from disk and the reload fails. The show itself must open.
+    @Test @MainActor func aTapThatLaunchesTheAppOpensTheShowItNames() async throws {
+        try await Self.storeOnDisk(Self.twoShowsFeed)
+        let server = try SilentServer(closeAfter: 1)
+        defer { server.stop() }
+        let container = try await Self.container(on: server)
+        container.pendingEventKey = "evt-2"
+
+        let window = Self.tabs(container)
+        try await Self.waitUntil { container.pendingEventKey == nil }
+        window.isHidden = true
+        window.rootViewController = nil
+        await SnapshotCache.shared.clear()
+
+        #expect(container.pendingEventKey == nil)
+        #expect(container.feed.path.count == 1)
+        #expect(try Self.pathHolds(container.feed, "evt-2"))
+        #expect(!container.feed.missingDeepLinkEvent)
+    }
+
+    /// Two taps the way the app gets them: SwiftUI cancels the first one's task
+    /// and starts the second's, in whatever order it does that.
+    @Test @MainActor func twoTapsThroughTheTabsLeaveOnlyTheSecondShow() async throws {
+        try await Self.storeOnDisk(Self.twoShowsFeed)
+        let server = try SilentServer()
+        defer { server.stop() }
+        let container = try await Self.container(on: server)
+        let window = Self.tabs(container)
+        try await Self.waitUntil { !container.feed.events.isEmpty }
+        try #require(container.feed.events.count == 2)
+
+        container.pendingEventKey = "evt-1"
+        try await Self.waitUntil { container.feed.path.count == 1 }
+        #expect(try Self.pathHolds(container.feed, "evt-1"), "the control: the first show opened")
+        container.pendingEventKey = "evt-2"
+        try await Self.waitUntil(.seconds(5)) { (try? Self.pathHolds(container.feed, "evt-2")) == true }
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(container.feed.path.count == 1)
+        #expect(try Self.pathHolds(container.feed, "evt-2"))
+        #expect(!(try Self.pathHolds(container.feed, "evt-1")))
+        #expect(!container.feed.missingDeepLinkEvent)
+        window.isHidden = true
+        window.rootViewController = nil
+        await SnapshotCache.shared.clear()
+    }
+
+    /// The feed shown from disk is as old as its entry, and a failed read does
+    /// not make it newer: a Saved list read since wins.
+    @Test @MainActor func theDiskFeedDoesNotOutrankASavedListReadSince() async throws {
+        Self.signedInRoutes()
+        try await Self.storeOnDisk(Self.oneShow(status: "canceled"))
+        try await Task.sleep(for: .milliseconds(50))
+        StubURLProtocol.routes["/api/me/concerts"] = .init(status: 500)
+        StubURLProtocol.routes["/api/me/saved-concerts"] = .init(status: 200, json: Self.oneShow())
+        let api = StubURLProtocol.makeClient(tokens: StubTokenStore())
+        let feed = FeedModel(api: api)
+        let saved = SavedModel(api: api)
+        await saved.load()
+        await feed.start()
+        await SnapshotCache.shared.clear()
+
+        #expect(feed.events.first?.showStatus == .canceled, "the control: the disk copy is what loaded")
+        #expect(try #require(feed.readAt) < #require(saved.readAt))
+        let text = try Self.detailText(try #require(feed.events.first), feed: feed, saved: saved, api: api)
+        #expect(!text.contains("Canceled"), "\(text)")
+        #expect(text.contains("Tickets"), "\(text)")
+
+        feed.reset()
+        saved.reset()
+        #expect(feed.readAt == nil)
+        #expect(saved.readAt == nil)
     }
 }
