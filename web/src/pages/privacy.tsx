@@ -168,7 +168,6 @@ export default function PrivacyPage() {
       </p>
       <ul>
         <li>Ticketmaster Discovery API (concert listings and the artist picker)</li>
-        <li>Songkick API (optional)</li>
         <li>MusicBrainz (for artist website resolution)</li>
         <li>OpenStreetMap Nominatim (for venue geocoding)</li>
       </ul>

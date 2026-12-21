@@ -254,9 +254,9 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 		return err
 	}
 	// Quota accounting goes on the success line too (read before the deferred
-	// Release zeroes it). A Songkick refusal no longer makes a scan incomplete
-	// (CF-B30), so without this the only record that the fallback ran short of
-	// its per-user cap would be gone -- and "how close is TM to its cap on a
+	// Release zeroes it). A secondary-source refusal does not make a scan incomplete
+	// (CF-B30), so this line is the record of how close a source ran to its cap
+	// -- and "how close is TM to its cap on a
 	// normal night" is the number a cap change is decided on.
 	slog.Info("scan_concerts done", append([]any{
 		"user", user.ID,

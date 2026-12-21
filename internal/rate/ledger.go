@@ -5,7 +5,6 @@
 //   - Ticketmaster: 5000 req/day account-wide. One user with 200 unresolved
 //     artists on a daily cron can burn through this in under a week of two
 //     users.
-//   - Songkick: 5000 req/day per developer key.
 //
 // Quota is handed out in *reservations* rather than one row-trip per call.
 // A scan knows its upper bound up front (one artist costs at most a couple
@@ -33,12 +32,11 @@ type Source string
 
 const (
 	SourceTicketmaster Source = "ticketmaster"
-	SourceSongkick     Source = "songkick"
 )
 
 // AllSources is every quota-tracked source. Keeps callers from having to
 // enumerate them by hand when reserving or inspecting a whole scan.
-var AllSources = []Source{SourceTicketmaster, SourceSongkick}
+var AllSources = []Source{SourceTicketmaster}
 
 // Caps holds the daily upper bounds for each source. Zero disables
 // enforcement of that bound.
@@ -52,10 +50,8 @@ var AllSources = []Source{SourceTicketmaster, SourceSongkick}
 // with no shows.
 type Caps struct {
 	Ticketmaster int
-	Songkick     int
 
 	TicketmasterAccount int
-	SongkickAccount     int
 }
 
 // Cap returns the configured per-user cap for a source, or 0 if unset.
@@ -63,8 +59,6 @@ func (c Caps) Cap(s Source) int {
 	switch s {
 	case SourceTicketmaster:
 		return c.Ticketmaster
-	case SourceSongkick:
-		return c.Songkick
 	}
 	return 0
 }
@@ -75,8 +69,6 @@ func (c Caps) AccountCap(s Source) int {
 	switch s {
 	case SourceTicketmaster:
 		return c.TicketmasterAccount
-	case SourceSongkick:
-		return c.SongkickAccount
 	}
 	return 0
 }
@@ -519,25 +511,22 @@ func (r *Reservations) AnyExhausted() bool {
 }
 
 // PrimaryExhausted reports whether a source whose exhaustion makes a scan
-// INCOMPLETE ran out. That is Ticketmaster alone, and the distinction from
-// AnyExhausted is what CF-B30 fixed.
+// INCOMPLETE ran out. Today that is the same as "Ticketmaster refused", the
+// only quota-tracked source.
 //
-// Ticketmaster is the primary source: a refused TM permit is an artist whose
-// shows were never asked for, so the scan really is short and the only remedy
-// is the UTC day rolling over -- which is what complete=false plus a
-// retry_after of next midnight says. Songkick is the first tier of the
-// fallback chain. A refused Songkick permit drops that artist through to Tier
-// B, the same as a spent FallbackBudget, and running the fallback short has
-// never been incompleteness (concerts.Search explains why: flagging it would
-// mark nearly every cold scan stale). Counting Songkick here did exactly that:
-// a normal 200-artist scan escalated ~73 artists x 2 permits past the 100/day
-// Songkick cap, the whole scan was stamped rate_capped with Ticketmaster 217
-// permits under its own cap, and manual refresh said "daily limit reached"
-// for the rest of the day.
-//
-// The per-user Songkick cap still bounds the spend -- TakeN refuses past it --
-// so a scan can never spend more Songkick than the cap allows; it just no
-// longer reports that refusal as a lost feed. Stats still records it.
+// It exists so a secondary source cannot mark a scan incomplete (CF-B30).
+// Ticketmaster is the primary: a refused permit is an artist whose shows were
+// never asked for, so the scan really is short and the only remedy is the UTC
+// day rolling over -- which is what complete=false plus a retry_after of next
+// midnight says. A secondary source in the fallback chain is different: a
+// refused permit there drops the artist to the next tier, the same as a spent
+// FallbackBudget, and running the fallback short has never been incompleteness
+// (concerts.Search explains why: flagging it would mark nearly every cold scan
+// stale). Songkick did exactly that before it was removed (CF-B40): a normal
+// scan was stamped rate_capped with Ticketmaster well under its cap, and
+// manual refresh said "daily limit reached" for the rest of the day. A
+// secondary source's spend is still bounded by its own cap and recorded by
+// Stats; it just is not reported as a lost feed.
 func (r *Reservations) PrimaryExhausted() bool {
 	return r.Exhausted(SourceTicketmaster)
 }

@@ -126,8 +126,8 @@ func (e Event) LocalDayTime() time.Time {
 
 // LocalDateOf renders an instant's own wall clock as a dedup-key date.
 //
-// For a source that parses RFC3339 with a real offset -- Songkick and the
-// JSON-LD extractor both do -- the parsed time already sits in the venue's
+// For a source that parses RFC3339 with a real offset -- the JSON-LD
+// extractor does -- the parsed time already sits in the venue's
 // zone, so its own calendar day is the local one. Note the absent .UTC():
 // that call is precisely what this package had wrong.
 func LocalDateOf(t time.Time) string {

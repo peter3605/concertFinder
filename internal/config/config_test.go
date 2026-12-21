@@ -15,7 +15,6 @@ func loadDefaults(t *testing.T) *Config {
 	t.Helper()
 	for _, k := range []string{
 		"RATE_CAP_TM_PER_USER_DAILY",
-		"RATE_CAP_SONGKICK_PER_USER_DAILY",
 		"CONCERT_CACHE_TTL_HOURS",
 		"PHASE2_FALLBACK_BUDGET_SECONDS",
 		"PHASE2_FALLBACK_CONCURRENCY",
@@ -46,14 +45,8 @@ func loadDefaults(t *testing.T) *Config {
 // it passed a 250 cap that covered 125 of 200 artists. Ticketmaster
 // resolution is two-stage and a first-ever scan pays for both stages.
 //
-// Ticketmaster alone, deliberately. Songkick's cap (100) is below what a scan
-// can ask of it -- every escalating artist costs 2 permits and a normal scan
-// escalates more than 50 -- and that is fine because the cap bounds Songkick
-// by refusing: a refused lookup falls through to Tier B and is the fallback
-// running short, which never makes a scan incomplete. Only Ticketmaster
-// exhaustion does (rate.Reservations.PrimaryExhausted, CF-B30). The earlier
-// reason given here, that Songkick "only sees escalating artists", was true
-// and not enough: until CF-B30 a Songkick refusal locked refresh for the day.
+// Ticketmaster alone, deliberately: only Ticketmaster exhaustion makes a scan
+// incomplete (rate.Reservations.PrimaryExhausted, CF-B30).
 func TestDailyCapsCoverAColdScan(t *testing.T) {
 	cfg := loadDefaults(t)
 	coldScanCost := spotify.MaxScoredArtists * ticketmaster.CallsPerArtistColdScan
@@ -230,6 +223,39 @@ func TestUnparseableInviteFlagKeepsTheGateOn(t *testing.T) {
 		t.Setenv("INVITE_REQUIRED", junk)
 		if cfg := loadDefaults(t); !cfg.InviteRequired {
 			t.Errorf("INVITE_REQUIRED=%q opened the gate", junk)
+		}
+	}
+}
+
+// Songkick was removed (CF-B40). The parameter stays in SSM until Peter
+// deletes it, so a deployment still carrying the old key and caps must load
+// and validate exactly as one without them.
+func TestLeftoverSongkickSettingsChangeNothing(t *testing.T) {
+	errs := func(c *Config) []string {
+		var out []string
+		for _, e := range c.Validate() {
+			if e != nil {
+				out = append(out, e.Error())
+			}
+		}
+		return out
+	}
+	before := errs(loadDefaults(t))
+
+	t.Setenv("SONGKICK_API_KEY", "left-over")
+	t.Setenv("RATE_CAP_SONGKICK_PER_USER_DAILY", "100")
+	t.Setenv("RATE_CAP_SONGKICK_ACCOUNT_DAILY", "5000")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load with leftover Songkick settings: %v", err)
+	}
+	after := errs(c)
+	if len(before) != len(after) {
+		t.Fatalf("Validate changed with leftovers: before %v, after %v", before, after)
+	}
+	for i := range before {
+		if before[i] != after[i] {
+			t.Errorf("Validate error %d changed: %q -> %q", i, before[i], after[i])
 		}
 	}
 }

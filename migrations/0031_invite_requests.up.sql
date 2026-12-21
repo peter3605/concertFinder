@@ -6,7 +6,8 @@
 -- email is lowercased by the same normalizer email sign-in uses. It is the
 -- address of someone who may have no account, so the janitor removes a row 90
 -- days after it was made, or 30 days after it was decided, and deleting an
--- account removes the requests made with its address.
+-- account removes the requests made with its confirmed `email` identity, never
+-- users.email.
 --
 -- invite_code is set when a code is first minted for the request, which is
 -- before the mail is sent, so a failed send retries with the same code instead

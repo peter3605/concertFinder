@@ -113,11 +113,11 @@ land on the *next* instance, not this one, so if `systemctl list-timers
 concertfinder-backup` on the box comes back empty, install them by hand from
 `docs/aws-deploy.md` §7. That is very likely the answer to §1.
 
-### 3. Rotate the Ticketmaster and Songkick keys
+### 3. Rotate the Ticketmaster key
 
-Assume both are in log history. P0-1 fixed the leak; before it, Songkick's key
-was interpolated into the error text on *every* unexpected status, not only on
-transport errors.
+Assume it is in log history. P0-1 fixed the leak. (Songkick, whose key was
+also exposed that way, was removed in CF-B40; only the Ticketmaster key is
+left to rotate.)
 
 Safe order: create the new credential upstream, leave the old one working, put
 the new one in Parameter Store, deploy, verify, *then* revoke the old one.
@@ -148,10 +148,9 @@ through Caddy as part of it. Then revoke the old keys upstream.
 `render-env.sh`. A rotated parameter with no deploy behind it changes nothing,
 and nothing warns you.
 
-**Songkick specifically:** the key is issued by request, not self-service. If
-you cannot hold two at once, rotation is a hard cutover — do it immediately
-before the deploy, not hours earlier. Same question for Ticketmaster: if the
-portal allows a second registered app, use it for a clean overlap.
+If you cannot hold two Ticketmaster keys at once, rotation is a hard cutover:
+do it immediately before the deploy, not hours earlier. If the portal allows a
+second registered app, use it for a clean overlap.
 
 ### 4. Escrow `ENCRYPTION_KEY`
 

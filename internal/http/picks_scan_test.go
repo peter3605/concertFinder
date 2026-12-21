@@ -195,7 +195,7 @@ func picksScanWorker(pool *pgxpool.Pool, tm *ticketmaster.Client, fb concerts.Fa
 		Deps: func() concerts.SearchDeps {
 			return concerts.SearchDeps{Pool: pool, TM: tm, CacheTTL: time.Hour, Parallelism: 4, Fallback: fb}
 		},
-		Ledger: &rate.Ledger{Pool: pool, Caps: rate.Caps{Ticketmaster: 500, Songkick: 100, TicketmasterAccount: 5000, SongkickAccount: 5000}},
+		Ledger: &rate.Ledger{Pool: pool, Caps: rate.Caps{Ticketmaster: 500, TicketmasterAccount: 5000}},
 	}
 }
 

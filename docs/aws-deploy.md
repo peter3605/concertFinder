@@ -589,7 +589,7 @@ deployment with no Apple account, mark it unused once:
 ```
 
 That writes a single space, which the Go side reads as "this integration is
-off" — the same convention `SONGKICK_API_KEY` and `BRAVE_SEARCH_API_KEY` use.
+off" — the same convention `BRAVE_SEARCH_API_KEY` uses.
 
 Finally, on the client side: `ios/project.yml` carries the API origin per
 configuration and `ios/ConcertFinder/Resources/ConcertFinder.entitlements`

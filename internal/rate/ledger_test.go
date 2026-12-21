@@ -9,12 +9,9 @@ import (
 )
 
 func TestCapsLookup(t *testing.T) {
-	c := Caps{Ticketmaster: 100, Songkick: 50}
+	c := Caps{Ticketmaster: 100}
 	if c.Cap(SourceTicketmaster) != 100 {
 		t.Errorf("TM cap wrong")
-	}
-	if c.Cap(SourceSongkick) != 50 {
-		t.Errorf("Songkick cap wrong")
 	}
 	if c.Cap(Source("unknown")) != 0 {
 		t.Errorf("unknown source should return 0 cap")
@@ -145,7 +142,7 @@ func TestAllowWithoutReservationsAllows(t *testing.T) {
 func TestReservationsAnyExhausted(t *testing.T) {
 	rs := &Reservations{blocks: map[Source]*Reservation{
 		SourceTicketmaster: {granted: 1},
-		SourceSongkick:     {unlimited: true},
+		secondarySource:    {unlimited: true},
 	}}
 	if rs.AnyExhausted() {
 		t.Fatal("nothing spent yet")
@@ -158,37 +155,38 @@ func TestReservationsAnyExhausted(t *testing.T) {
 	if !rs.AnyExhausted() {
 		t.Error("a denied take should surface via AnyExhausted")
 	}
-	if !rs.Take(SourceSongkick) {
+	if !rs.Take(secondarySource) {
 		t.Error("unlimited source should still allow after another source capped")
 	}
 }
 
-// CF-B30. A normal scan escalates more artists to the fallback than the
-// per-user Songkick cap covers, so a refused Songkick permit is routine. It
-// must not read as a lost feed: that stamped complete=false and a retry_after
-// of next midnight, and locked manual refresh for the day, while Ticketmaster
-// still had most of its block unspent. Ticketmaster running out still must.
-func TestPrimaryExhaustedIgnoresSongkick(t *testing.T) {
+// secondarySource stands in for a quota-tracked fallback source. None exists
+// today (Songkick was removed, CF-B40), but PrimaryExhausted is what keeps the
+// next one from marking scans incomplete.
+const secondarySource Source = "secondary"
+
+// CF-B30. A secondary source's cap is routinely smaller than what a normal scan
+// escalates, so a refused permit there is routine. It must not read as a lost
+// feed: that stamped complete=false and a retry_after of next midnight, and
+// locked manual refresh for the day, while Ticketmaster still had most of its
+// block unspent. Ticketmaster running out still must.
+func TestPrimaryExhaustedIgnoresASecondarySource(t *testing.T) {
 	rs := &Reservations{blocks: map[Source]*Reservation{
 		SourceTicketmaster: {granted: 400},
-		SourceSongkick:     {granted: 100},
+		secondarySource:    {granted: 100},
 	}}
-	// Spend Songkick exactly as the fallback does: two permits per lookup,
-	// until the cap refuses one.
-	for rs.TakeN(SourceSongkick, 2) {
+	// Spend it as a two-request lookup would, until the cap refuses one.
+	for rs.TakeN(secondarySource, 2) {
 	}
-	if !rs.Exhausted(SourceSongkick) {
-		t.Fatal("setup: Songkick should have refused a lookup")
+	if !rs.Exhausted(secondarySource) {
+		t.Fatal("setup: the secondary source should have refused a lookup")
 	}
-	if got := rs.Stats(); got[1].Used != 100 {
-		t.Fatalf("Songkick spend must stop at the cap: used=%d, want 100", got[1].Used)
+	if got := rs.blocks[secondarySource].used.Load(); got != 100 {
+		t.Fatalf("spend must stop at the cap: used=%d, want 100", got)
 	}
 	if rs.PrimaryExhausted() {
-		t.Error("a Songkick-only refusal made the scan read as quota-capped; " +
+		t.Error("a secondary-only refusal made the scan read as quota-capped; " +
 			"that sets retry_after to midnight and locks refresh for the day")
-	}
-	if !rs.AnyExhausted() {
-		t.Error("AnyExhausted should still see the Songkick refusal")
 	}
 
 	rs.TakeN(SourceTicketmaster, 401) // more than the block holds

@@ -97,8 +97,8 @@ VALUES ($1, $2, now() - make_interval(days => $3),
 	}
 }
 
-// Deleting an account deletes the requests made with its address, found by
-// users.email or by its email identity, and nobody else's.
+// Deleting an account deletes the requests made with its confirmed `email`
+// identity, never users.email, and nobody else's.
 func TestDeleteUserRemovesOnlyItsOwnInviteRequests(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()

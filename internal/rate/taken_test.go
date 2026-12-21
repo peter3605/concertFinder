@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// A Songkick lookup is two HTTP requests with no cache between them, so
-// charging one permit made RATE_CAP_SONGKICK_PER_USER_DAILY mean twice the
-// number it says. TakeN is how a multi-request operation pays for itself.
+// A lookup that is two HTTP requests with no cache between them must charge
+// two permits, or the per-user cap means twice the number it says. TakeN is how a multi-request operation pays for itself.
 func TestTakeNChargesEveryPermit(t *testing.T) {
 	r := &Reservation{granted: 4}
 	if !r.TakeN(2) {
@@ -51,7 +50,7 @@ func TestTakeNOnUnlimitedAndNil(t *testing.T) {
 		t.Error("an unlimited reservation allows any n")
 	}
 	var nilAll *Reservations
-	if !nilAll.TakeN(SourceSongkick, 2) {
+	if !nilAll.TakeN(SourceTicketmaster, 2) {
 		t.Error("nil Reservations allows everything")
 	}
 }

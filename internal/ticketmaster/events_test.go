@@ -519,8 +519,8 @@ func TestSearchEventsFollowsPagination(t *testing.T) {
 
 // Quota is charged per upstream request. Every page after the first asks the
 // permit exactly once, which is what keeps RATE_CAP_TM_* meaning the number
-// it states -- the Songkick two-request lookup charging a single permit is
-// the precedent this avoids repeating.
+// it states -- charging a single permit for
+// several requests is the precedent this avoids repeating.
 func TestSearchEventsChargesOnePermitPerExtraPage(t *testing.T) {
 	c, rec := newTestAPI(t, pagedEvents(t, 4, 1))
 	permits := 0

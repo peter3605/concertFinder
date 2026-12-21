@@ -8,8 +8,7 @@ Format: `- [ ] CF-NN: what to do or check, and what "good" looks like`.
 
 ## Already waiting, whatever the loop does
 
-- [ ] CF-06: rotate the Ticketmaster key (steps on the board). The Songkick half becomes "delete
-  `/concertfinder/SONGKICK_API_KEY` from Parameter Store" once CF-B40 is deployed.
+- [ ] CF-06: rotate the Ticketmaster key (steps on the board). Its Songkick half is the CF-B40 item below.
 - [ ] Before 2027-01-07: review Spotify's updated Developer Terms and Policy, including the
   attribution components.
 - [ ] CF-09: the Spotify dashboard lists only the people you chose.
@@ -36,8 +35,26 @@ Format: `- [ ] CF-NN: what to do or check, and what "good" looks like`.
   `/app/auth/callback` in a browser: its list links to the App Store.
 - [ ] CF-B39: optional. The picture in link previews (`web/public/og.png`) says "by the artists you already
   listen to". It doesn't name Spotify, so it was left alone; redraw it if you want it to say "pick".
+- [ ] CF-B40: after the deploy that contains it, delete `/concertfinder/SONGKICK_API_KEY` from Parameter Store
+  (and the two `RATE_CAP_SONGKICK_*` ones if they exist):
+  `aws ssm delete-parameter --profile apps-admin --name /concertfinder/SONGKICK_API_KEY`. If apps-infra's
+  Terraform declares it, remove it there instead. Good: the next deploy is green.
+- [ ] CF-B40: in the first nightly scan's logs, "fallback summary" shows `attempted` above 0 and no Songkick
+  field.
 
 ## iOS 1.2.0
+
+In this order. If 1.1.0 is still in review, wait for it first.
+
+- [ ] CF-B41: merge piece 1 (through CF-B41, `work/README.md` "After a run") and see the deploy go green.
+  1.2.0's invite form needs the server to be live.
+- [ ] CF-B41: sign in to the review account with the values in SSM. If it was deleted, re-seed it with
+  `server -seed-review-account` and sign in again. A reviewer who can't sign in rejects the build.
+- [ ] CF-B41: from `main`, run `scripts/release/archive.sh`. It raises the build number itself; the version is
+  already 1.2.0. Building with Xcode 27 also closes CF-B32.
+- [ ] CF-B41: upload, then in App Store Connect create 1.2.0 and paste What's New, Description and the review
+  notes from `docs/store-copy.md`.
+- [ ] CF-B41: submit, and release when approved.
 
 - [ ] CF-B38: on a phone, Create an account, "No code? Ask for an invite". Good: "Request received".
   Approve it on `/admin`, open the link in the email on the phone: the app opens with the code filled in.

@@ -17,8 +17,8 @@ import "strings"
 // a user about, and never render it as authoritative copy like "opening for".
 //
 // The empty string is the third state and the common one: unknown. Every act
-// found through the Phase 2 fallback chain lands there, because neither
-// Songkick nor JSON-LD carries an ordered lineup either.
+// found through the Phase 2 fallback chain lands there, because
+// JSON-LD carries no ordered lineup either.
 const (
 	BillingHeadliner = "headliner"
 	BillingSupport   = "support"

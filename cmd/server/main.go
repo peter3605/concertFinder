@@ -265,16 +265,12 @@ func main() {
 			Pool: pool,
 			Caps: rate.Caps{
 				Ticketmaster:        cfg.RateCapTMPerUserDaily,
-				Songkick:            cfg.RateCapSongkickPerUserDaily,
 				TicketmasterAccount: cfg.RateCapTMAccountDaily,
-				SongkickAccount:     cfg.RateCapSongkickAccountDaily,
 			},
 		}
 		logger.Info("rate ledger enabled",
 			"tm_daily", cfg.RateCapTMPerUserDaily,
-			"songkick_daily", cfg.RateCapSongkickPerUserDaily,
 			"tm_account_daily", cfg.RateCapTMAccountDaily,
-			"songkick_account_daily", cfg.RateCapSongkickAccountDaily,
 			"max_artists_per_scan", spotify.MaxScoredArtists,
 		)
 		// How many users can do a full cold scan on one day before the shared
@@ -363,14 +359,13 @@ func main() {
 			}
 			// One User-Agent for every outbound client, not just the two that
 			// happened to take one. The artist-site fetcher and the Songkick
-			// client each carried their own hardcoded string naming a GitHub
+			// client (since removed, CF-B40) each carried their own hardcoded string naming a GitHub
 			// repository that does not exist — which is worse than none, since
 			// it looks like an operator can be contacted and nobody can be.
 			fallbackChain = &fallback.Chain{
 				Pool:     pool,
 				Fetcher:  fallback.NewFetcher(pool, userAgent),
 				Resolver: resolver,
-				Songkick: fallback.NewSongkickClient(cfg.SongkickAPIKey, userAgent),
 				VenueGeo: fallback.NewVenueGeocoder(geocoder).WithPool(pool),
 			}
 			budget := time.Duration(cfg.Phase2FallbackBudgetSeconds) * time.Second
@@ -380,7 +375,6 @@ func main() {
 			logger.Info("phase 2 fallbacks enabled",
 				"min_score", cfg.Phase2MinScore,
 				"url_resolver", fmt.Sprintf("%T", resolver),
-				"songkick_key_set", cfg.SongkickAPIKey != "",
 				"venue_geocoder", "nominatim",
 				"fallback_budget", budget,
 				"fallback_concurrency", cfg.Phase2FallbackConcurrency,

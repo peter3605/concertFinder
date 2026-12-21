@@ -97,7 +97,7 @@ esac
 # a single space is a legitimate "configured as empty" -- the Go side treats an
 # empty key as "this tier is off", which is what an unset integration means.
 printf '\nOptional integrations (Enter to skip, or "-" to mark as unused):\n'
-for key in SONGKICK_API_KEY BRAVE_SEARCH_API_KEY; do
+for key in BRAVE_SEARCH_API_KEY; do
     printf '\n%s\n  value: ' "$key"
     read -rs value; printf '\n'
     case "$value" in
