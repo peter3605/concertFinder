@@ -293,6 +293,7 @@ struct SessionLifecycleTests {
 
         let feed = FeedModel(api: api)
         let saved = SavedModel(api: api)
+        saved.widget = RecordingWidget()  // an open gate, as in a signed-in session (CF-B46)
         let artists = ArtistsModel(api: api)
         let location = LocationModel(api: api)
 
@@ -598,6 +599,7 @@ struct SessionLifecycleTests {
         StubURLProtocol.routes["/api/me/saved-concerts"] = .init(status: 200, json: savedOnlyJSON)
         let feed = FeedModel(api: StubURLProtocol.makeClient(tokens: StubTokenStore()))
         let saved = SavedModel(api: StubURLProtocol.makeClient(tokens: StubTokenStore()))
+        saved.widget = RecordingWidget()  // an open gate, as in a signed-in session (CF-B46)
         await feed.load()
         await saved.load()
         return (feed, saved)
@@ -793,6 +795,7 @@ struct SessionLifecycleTests {
         let api = StubURLProtocol.makeClient(tokens: StubTokenStore())
         let feed = FeedModel(api: api)
         let saved = SavedModel(api: api)
+        saved.widget = RecordingWidget()  // an open gate, as in a signed-in session (CF-B46)
         await feed.load()
         await saved.load()
         return (feed, saved, api)
@@ -1380,6 +1383,7 @@ struct SessionLifecycleTests {
         let api = StubURLProtocol.makeClient(tokens: StubTokenStore())
         let feed = FeedModel(api: api)
         let saved = SavedModel(api: api)
+        saved.widget = RecordingWidget()  // an open gate, as in a signed-in session (CF-B46)
         await saved.load()
         await feed.start()
         await SnapshotCache.shared.clear()

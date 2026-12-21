@@ -30,6 +30,13 @@ is a decision; the orchestrator does not reopen it.
 
 ## Blocked tasks
 
+- **CF-B44, on-sale reminders.** Not started: it builds on CF-B42a's alerts, which are blocked (below). Decision 0002 already
+  covers its notice record. It also needs Ticketmaster's `sales.public` and `sales.presales` fields read from the docs; the
+  first read could not reach that part of the page.
+- **2026-12-21, CF-B46, decided, reversible:** for Spotify accounts the small and Lock Screen widgets show the venue, not the
+  artist, because the Spotify logo does not fit at its minimum size; the medium one shows the artist with the logo
+  (`docs/specs/widget.md`, "Spotify").
+
 - **CF-B42a, Alerts for picks: server.** Blocked 2026-12-21 after two fix rounds.
   - **What fails:** when a Ticketmaster lookup hits the client's own 10-second timeout, the scan still counts
     that artist as searched in full, so the next scan announces shows that were already listed. The test is

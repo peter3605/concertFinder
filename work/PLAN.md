@@ -48,7 +48,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B43a | Show status and notices: server and email | | done |
 | CF-B43b | Show status: site, and server cleanup | CF-B43a | done |
 | CF-B43c | Show status: app | CF-B43a | done |
-| CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43a | todo |
+| CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43a | blocked |
 | CF-B45a | Share a show: server page and site | CF-B38b, CF-B43a | done |
 | CF-B45b | Share a show: app | CF-B45a | done |
 
@@ -56,7 +56,8 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| CF-B46 | Add an iOS widget for the next saved show | CF-B43c | todo |
+| CF-B46 | Add an iOS widget for the next saved show | CF-B43c | done |
+| CF-B46b | Widget tests wait for what they assert (three sleeps, `CF-B46-review.md` round 3) | CF-B46 | in progress |
 | CF-B47 | Let an account follow more than one city | | todo |
 | CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | todo |
 

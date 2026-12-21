@@ -85,7 +85,9 @@ final class AppContainer {
         let auth = AuthController(api: api, tokens: tokens, baseURL: baseURL)
         self.auth = auth
         self.feed = FeedModel(api: api)
-        self.saved = SavedModel(api: api)
+        let saved = SavedModel(api: api)
+        saved.hasSpotify = { [weak auth] in auth?.hasSpotify ?? false }
+        self.saved = saved
         self.artists = ArtistsModel(api: api)
         self.location = LocationModel(api: api)
         self.discover = DiscoverModel(api: api)
@@ -132,6 +134,12 @@ final class AppContainer {
             // moment the server will honour a deregistration.
             await self.push.deregister()
         }
+        // A feed save or unsave: re-read Saved so the widget's file follows,
+        // without showing the Saved tab a spinner or an error.
+        self.feed.onSavesChanged = { [weak self] in
+            guard let self else { return }
+            Task { await self.saved.refreshQuietly() }
+        }
         // The feed said there is nothing to scan: no Spotify library and no
         // picks. Back to the picks step rather than a list that never fills.
         self.feed.onNeedsPicks = { [weak self] in
@@ -169,6 +177,13 @@ final class AppContainer {
             auth.receiveInviteLink(code: code)
             return
         }
+        // The widget's tap: the same key a push carries, the same path after it.
+        if let key = WidgetLink.eventKey(from: url) {
+            pendingEventKey = key
+            return
+        }
+        // Ours and not understood: ignored, not handed to the generic reader.
+        if url.scheme == WidgetLink.scheme { return }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
         if let eventKey = components.queryItems?.first(where: { $0.name == "event_key" })?.value {
             pendingEventKey = eventKey

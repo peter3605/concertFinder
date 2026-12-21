@@ -164,7 +164,9 @@ final class AuthController: NSObject {
             return
         }
         do {
-            state = .signedIn(try await api.me())
+            let me = try await api.me()
+            widget.open()
+            state = .signedIn(me)
         } catch APIError.unauthorized {
             // The 401 path in APIClient already cleared the Keychain.
             state = .signedOut
@@ -174,6 +176,7 @@ final class AuthController: NSObject {
             // and let the feed surface the error against its cached snapshot.
             if let apiError = error as? APIError, apiError.isTransient,
                let cached = try? await CachedProfile.load() {
+                widget.open()
                 state = .signedIn(cached)
             } else {
                 state = .signedOut
@@ -255,6 +258,7 @@ final class AuthController: NSObject {
         // must not linger for a later link to be checked against.
         clearPendingEmail()
         authError = nil
+        widget.open()
         state = .signedIn(result.user)
         onSignIn?(result.user)
     }
@@ -531,7 +535,21 @@ final class AuthController: NSObject {
 
     // MARK: - Sign out
 
+    /// What the widget can show, for the account on this device. Settable so a
+    /// test can watch it (CF-B46).
+    var widget: any WidgetSharing = WidgetShare.shared
+
+    /// After the server has deleted the account. The file goes first, before
+    /// the sign-out can fail at anything, and `signOut` clears it again.
+    func accountDeleted() async {
+        widget.clear()
+        await signOut()
+    }
+
     func signOut() async {
+        // Before anything that can fail, and before the models reset: what the
+        // widget shows is the previous account's saves (CFI-5).
+        widget.clear()
         // First, while the token still exists: the handler clears the
         // in-memory models and deregisters the device, and the second of
         // those needs a session the lines below are about to destroy.
@@ -557,6 +575,7 @@ final class AuthController: NSObject {
     /// concerts, saves and artists on screen behind the login sheet, and
     /// their snapshot on disk for the *next* account to render on launch.
     func handleSessionExpiry() {
+        widget.clear()
         state = .signedOut
         authError = .unauthorized
         Task {

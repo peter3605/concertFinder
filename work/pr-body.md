@@ -8,7 +8,7 @@ The agent loop's work on the post-launch milestone (`work/PLAN.md`). Draft: merg
 - [x] CF-B43 Canceled, postponed and rescheduled shows
 - [ ] CF-B44 On-sale reminders
 - [x] CF-B45 Share a show
-- [ ] CF-B46 iOS widget
+- [x] CF-B46 iOS widget
 - [ ] CF-B47 More than one city
 - [ ] CF-B48 Prepare iOS 1.3.0
 

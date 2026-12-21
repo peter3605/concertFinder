@@ -90,6 +90,9 @@ final class FeedModel {
     /// Raised when a feed read answers `needs_picks`. A closure for the same
     /// reason LocationModel's is: this model knows nothing about onboarding.
     var onNeedsPicks: (@MainActor () -> Void)?
+    /// A save or unsave the server accepted. The container re-reads the Saved
+    /// list on it, which is what keeps the widget's file current (CF-B46).
+    var onSavesChanged: (@MainActor () -> Void)?
     /// The last response said there is nothing to scan. No scan was queued,
     /// so nothing will ever arrive by polling.
     private(set) var needsPicks = false
@@ -639,6 +642,7 @@ final class FeedModel {
             } else {
                 try await api.unsave(dedupKey: act.dedupKey)
             }
+            onSavesChanged?()
         } catch {
             setSaved(!target, for: act.dedupKey)
             self.error = error as? APIError ?? .unknown(error.localizedDescription)

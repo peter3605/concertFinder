@@ -11,30 +11,72 @@ final class SavedModel {
     private(set) var readAt: Date?
 
     private let api: APIClient
+    /// The widget's file follows this list (CF-B46). Settable so a test can
+    /// watch it; `hasSpotify` is set by the container, which knows the account.
+    var widget: any WidgetSharing = WidgetShare.shared
+    var hasSpotify: () -> Bool = { false }
 
     init(api: APIClient) {
         self.api = api
     }
 
+    /// Every read takes a number when it is sent. Within one session
+    /// generation an answer is applied only if it is newer than the newest
+    /// applied. Across sessions the widget's gate decides: a read sends
+    /// nothing while it is closed, and its answer, an error included, is
+    /// applied only under the generation it was sent under, so an answer that
+    /// belongs to an account that signed out changes neither the list nor the
+    /// widget's file (CF-B46, CFI-5).
+    private var issued = 0
+    private var applied = 0
+    /// The newest ordinary load; the spinner belongs to it.
+    private var latestLoud = 0
+
     /// Past shows are already floored out server-side, at the start of the
     /// current UTC day — the same rule the feed uses. Nothing to filter here.
     func load() async {
-        isLoading = events.isEmpty
+        await read(quiet: false)
+    }
+
+    /// A re-read that nobody asked for: the feed saved or unsaved something and
+    /// the widget's file has to follow. No spinner and no error on a tab the
+    /// person did not open; a failure leaves the list as it was.
+    func refreshQuietly() async {
+        await read(quiet: true)
+    }
+
+    private func read(quiet: Bool) async {
+        guard widget.isOpen else { return }
+        let generation = widget.generation
+        issued += 1
+        let seq = issued
+        if !quiet {
+            latestLoud = seq
+            isLoading = events.isEmpty
+        }
         let sentAt = Date()
+        // The spinner turns off on every way a load ends, if it is the newest.
+        defer { if !quiet && seq == latestLoud { isLoading = false } }
         do {
-            events = try await api.savedConcerts().events
+            let answer = try await api.savedConcerts().events
+            guard sameSession(generation), seq > applied else { return }
+            applied = seq
+            events = answer
             readAt = sentAt
-            error = nil
+            if !quiet { error = nil }
+            widget.publish(events: events, spotify: hasSpotify(), generation: generation)
         } catch is CancellationError {
             // A tab switch, or a notification tap that took over, cancels the
-            // task this runs in. Nothing failed; an error here would sit on
-            // the Saved tab, and after `reset()` on the next account's.
+            // task this runs in. Nothing failed.
         } catch let apiError as APIError {
-            error = apiError
+            if !quiet && sameSession(generation) && seq > applied { error = apiError }
         } catch {
-            self.error = .unknown(error.localizedDescription)
+            if !quiet && sameSession(generation) && seq > applied { self.error = .unknown(error.localizedDescription) }
         }
-        isLoading = false
+    }
+
+    private func sameSession(_ generation: Int) -> Bool {
+        widget.isOpen && widget.generation == generation
     }
 
     /// Save and unsave are per act — by dedup_key, not per card — and the
@@ -52,6 +94,8 @@ final class SavedModel {
     /// unsave gets undone; removal offered no way back short of finding the
     /// show again in the feed.
     func toggleSave(act: Act) async {
+        guard widget.isOpen else { return }
+        let generation = widget.generation
         let target = !act.isSaved
         setSaved(target, for: act.dedupKey)
         do {
@@ -60,7 +104,12 @@ final class SavedModel {
             } else {
                 try await api.unsave(dedupKey: act.dedupKey)
             }
+            if sameSession(generation) {
+                widget.publish(events: events, spotify: hasSpotify(), generation: generation)
+            }
         } catch {
+            // After a sign-out the list is another account's, or empty.
+            guard sameSession(generation) else { return }
             setSaved(!target, for: act.dedupKey)
             self.error = error as? APIError ?? .unknown(error.localizedDescription)
         }
@@ -70,6 +119,7 @@ final class SavedModel {
     /// `FeedModel` does it: one artist can appear on several bills, and
     /// leaving the others stale makes the bell look broken.
     func toggleSubscribe(act: Act) async {
+        let generation = widget.generation
         let target = !act.isSubscribed
         setSubscribed(target, forArtist: act.artist.id)
         do {
@@ -79,6 +129,7 @@ final class SavedModel {
                 try await api.unsubscribe(artistID: act.artist.id)
             }
         } catch {
+            guard sameSession(generation) else { return }
             setSubscribed(!target, forArtist: act.artist.id)
             self.error = error as? APIError ?? .unknown(error.localizedDescription)
         }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Reads the file the app writes into the shared container. Must match
+	     SharedShowsStore.groupID and the group on the app's entitlements, and
+	     the group must be registered on both App IDs in the developer portal. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.concertfinder.ph</string>
+	</array>
+</dict>
+</plist>

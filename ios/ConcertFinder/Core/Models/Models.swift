@@ -123,6 +123,10 @@ struct Event: Codable, Hashable, Identifiable, Sendable {
     /// See `Act.status`.
     var status: String?
     var rescheduledFrom: String?
+    /// The venue's calendar day, "2006-01-02", shared by every act. Optional
+    /// because rows written before it existed carry none (CF-B46: the widget
+    /// counts days from it).
+    var localDate: String?
 
     var id: String { eventKey }
 

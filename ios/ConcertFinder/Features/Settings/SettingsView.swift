@@ -308,7 +308,7 @@ struct SettingsView: View {
             // body at all is what this used to do, and the handler rejected
             // every one of them with 400.
             try await api.deleteAccount(confirmName: me?.displayName ?? "")
-            await auth.signOut()
+            await auth.accountDeleted()
         } catch let apiError as APIError {
             error = apiError
         } catch {

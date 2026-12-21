@@ -141,8 +141,11 @@
 		     first-run flag (Core/Storage/SnapshotCache.swift).
 		     CA92.1 is the reason for reading and writing an app's own
 		     configuration and state; the app-group reasons (1C8F.1, C56D.1)
-		     do not apply, since there is no app group and no extension. Adding
-		     one later means revisiting this entry. -->
+		     do not apply: the widget extension (CF-B46) shares a JSON file in
+		     the App Group container, not UserDefaults, and uses no other
+		     required reason API, so it carries no manifest of its own.
+		     Making either side read or write defaults through the group means
+		     revisiting this entry and giving the extension a manifest. -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>

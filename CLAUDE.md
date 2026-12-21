@@ -417,8 +417,9 @@ These come from the design doc and from third-party ToS; getting them wrong has 
 - **Display "Powered by Spotify"** attribution on any UI surface showing
   Spotify-derived data, **with Spotify's logo** — their guidelines require the
   mark, not just the words. One component per client owns it
-  (`SpotifyAttribution` in `DesignSystem.swift` and
-  `web/src/components/spotify-attribution.tsx`), so a screen added later
+  (`SpotifyAttribution` in `ios/Shared/SpotifyAttribution.swift`, compiled by
+  the app and the widget extension, each with its own copy of the `SpotifyLogo`
+  asset, and `web/src/components/spotify-attribution.tsx`), so a screen added later
   inherits the rules instead of restating them. Four of those rules are load-
   bearing and easy to undo by accident: the **full logo**, not the bare icon
   (the icon alone is only for standing in as an app icon on a home screen); a
@@ -435,6 +436,14 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   nothing most of the time while the words always land. They show it **only
   to a recipient with a Spotify identity** (`email.Audience.Spotify`, CF-B27):
   a picks- or genre-only account's email carries no Spotify-derived data.
+  The widget (CF-B46) shows a Spotify account's artist names only in the medium
+  family and only in full colour: a tinted widget recolours images, which would
+  recolour the logo, so it falls back to the venue layout with no names.
+  The widget file is written only under the session it was read under:
+  `WidgetSharing` is a gate (`isOpen`, `generation`), closed at start, opened
+  by sign-in and `restore()`, closed and bumped first by sign-out, expiry and
+  deletion; Saved reads send nothing while it is closed and apply answers only
+  under the generation they were sent under.
 - **An optimistic control must read and write the same list, and on iOS that
   list is not always the feed.** `EventDetailView` is pushed from two of them
   — `FeedModel` and `SavedModel` — each holding its own copy of the events,

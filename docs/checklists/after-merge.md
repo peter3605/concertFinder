@@ -75,3 +75,8 @@ In this order. If 1.1.0 is still in review, wait for it first.
   fully closed too: it should open the show, not just the feed.
 - [ ] CF-B45: in 1.3.0, long-press a show card: Share appears and gives a concertfinder.app/shows/ link. A tap still opens
   the show, and the bookmark and bell still toggle (the UI tests that cover them need a session and skip in the loop).
+- [ ] CF-B46: before the next signed archive, register the App Group `group.com.concertfinder.ph` on both App IDs and the
+  widget's App ID `com.concertfinder.ph.widget` (developer portal), then run `scripts/release/verify-entitlements.sh`.
+- [ ] CF-B46: on a phone with 1.3.0, add the small, medium and Lock Screen widgets. Good: the next saved show, the right day
+  count, and a tap opens that show. Check the medium widget in dark and tinted mode (no Spotify logo when tinted). Sign out:
+  the widgets say "Sign in".
