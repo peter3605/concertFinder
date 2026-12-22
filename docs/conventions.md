@@ -16,7 +16,7 @@ existing code before inventing a pattern. The orchestrator may extend this file;
 | `internal/jobs/` | River workers and their schedules (`DailyAt`, `WeeklyAt`: wall clock, never an interval). |
 | `internal/db/` | Hand-written SQL through pgx, one file per table or concern. Bound parameters only. |
 | `internal/email/`, `internal/push/` | Rendering and sending. Email previews in `testdata/` are golden files. |
-| `migrations/NNNN_<name>.{up,down}.sql` | Numbered in sequence (the next is 0038). The up file opens with a comment saying what it adds and why. |
+| `migrations/NNNN_<name>.{up,down}.sql` | Numbered in sequence (the next is 0039). The up file opens with a comment saying what it adds and why. |
 | `web/src/` | React and TypeScript: `pages/`, `components/`, `lib/`. Calls go through `apiFetch`. |
 | `ios/ConcertFinder/` | SwiftUI: `Core/`, `Features/<Screen>/`, `DesignSystem/`. `ios/project.yml` is the project; the `.xcodeproj` is generated. No third-party Swift packages. |
 | `docs/specs/`, `docs/decisions/`, `docs/checklists/` | Written by the orchestrator (see `CLAUDE.md`, "Agent loop"). |

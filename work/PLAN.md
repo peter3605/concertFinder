@@ -49,7 +49,10 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B43a | Show status and notices: server and email | | done |
 | CF-B43b | Show status: site, and server cleanup | CF-B43a | done |
 | CF-B43c | Show status: app | CF-B43a | done |
-| CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43a | todo |
+| CF-B44a | On-sale times: decode, store, serve | CF-B43a | in progress |
+| CF-B44b | On-sale reminders: sweep, email, push, setting | CF-B42a, CF-B44a | todo |
+| CF-B44c | On-sale line: site | CF-B44a | todo |
+| CF-B44d | On-sale line: app | CF-B44a | todo |
 | CF-B45a | Share a show: server page and site | CF-B38b, CF-B43a | done |
 | CF-B45b | Share a show: app | CF-B45a | done |
 
@@ -65,7 +68,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B47c | More than one city: site | CF-B47b | done |
 | CF-B47d | More than one city: iOS | CF-B47b | blocked |
 | CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | done |
-| CF-B48b | 1.3.0 store text, review notes and privacy text for whatever passed after CF-B48 | CF-B42c, CF-B44, CF-B47d | todo |
+| CF-B48b | 1.3.0 store text, review notes and privacy text for whatever passed after CF-B48 | CF-B42c, CF-B44b, CF-B44d, CF-B47d | todo |
 
 ## Merging in pieces
 
