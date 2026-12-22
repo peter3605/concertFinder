@@ -40,6 +40,17 @@ is a decision; the orchestrator does not reopen it.
   list loads (offline: nothing until online). Safe, never the wrong city's shows. Fix would store the last selection on device.
   Answer (2026-12-21): leave it.
 
+- **2026-12-21, from CF-B42a (done after round 3): groom stories for these alert gaps?** All rare, all left as they are because the
+  third round was for the timeout rule only.
+  - A genre listing whose later page fails still counts as read, so an artist followed only through a genre can have old shows
+    announced once. Small fix: skip genre-only artists that scan.
+  - A pick with more than 100 listings near one place can keep scans incomplete, and new bells then stay silent.
+  - A Spotify artist's bell goes quiet once that artist is also picked (older than this work, CF-30).
+  - If Ticketmaster times out for a whole first scan, the empty feed stands for 6 hours instead of being retried.
+  - Someone with a bell and push off who turns push on after the deploy but before their next nightly scan is told about every
+    listed show, as happens today.
+  Answer:
+
 ## Blocked tasks
 
 - **CF-B47d, other cities in the iOS app. Stash `CF-B47d blocked`, sha `8be28c50593bcefb2c0401b7a220cb0b40a3d573` (iOS code and
@@ -52,21 +63,6 @@ is a decision; the orchestrator does not reopen it.
   and site parts (CF-B47a to c) are committed and need nothing from the app; 1.3.0 ships without this.
   Answer (2026-12-21): yes, a third fix round, for the polling path only.
 
-- **CF-B44, on-sale reminders.** Not started: it builds on CF-B42a's alerts, which are blocked (below). Decision 0002 already
-  covers its notice record. It also needs Ticketmaster's `sales.public` and `sales.presales` fields read from the docs; the
-  first read could not reach that part of the page.
 - **2026-12-21, CF-B46, decided, reversible:** for Spotify accounts the small and Lock Screen widgets show the venue, not the
   artist, because the Spotify logo does not fit at its minimum size; the medium one shows the artist with the logo
   (`docs/specs/widget.md`, "Spotify").
-
-- **CF-B42a, Alerts for picks: server.** Blocked 2026-12-21 after two fix rounds.
-  - **What fails:** when a Ticketmaster lookup hits the client's own 10-second timeout, the scan still counts
-    that artist as searched in full, so the next scan announces shows that were already listed. The test is
-    `TestTimedOutLookupIsNotCoveredByACompleteScan` (`work/reports/CF-B42a-test.md`, Round 3).
-  - **Fix:** in `searchOne`, treat a timeout as the scan's own only when `ctx.Err() != nil`; otherwise record the
-    artist as failed. Everything else passed its last test run. The reviewer has not seen round 2.
-  - **Not split:** the gap is in the rule every alert depends on, so the rest can't ship without it.
-  - **Where the code is:** stash "CF-B42a blocked", `85d4514fe6b033635c31be500caf31f364b6bdfe`. Bring it back with
-    `git stash apply <sha>` on a clean tree. The brief's "To resume" section says what to do next.
-  - **Migration number:** the stash holds 0033, which CF-B43a has since used. Renumber the stashed one to the next
-    free number, or production would skip it. CF-B43a also changed `workers.go` and `search.go`: expect to merge by hand.

@@ -45,17 +45,21 @@ type ConcertSnapshot struct {
 	// to here and none after. "" when the user has no genre picks or nothing
 	// was cut.
 	GenreHorizon string
+	// FailedArtists are the target IDs whose Ticketmaster lookup failed or was
+	// partial in the scan, though the scan as a whole was complete (migration
+	// 0036). A baseline is never written from a snapshot for these.
+	FailedArtists []string
 }
 
 // GetConcertSnapshot returns (snapshot, true, nil) on hit, (zero, false, nil) on miss.
 func GetConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, locationKey string) (ConcertSnapshot, bool, error) {
 	const q = `
-SELECT user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, COALESCE(genre_horizon, '')
+SELECT user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, COALESCE(genre_horizon, ''), failed_artists
 FROM user_concert_snapshots
 WHERE user_id = $1 AND location_key = $2
 `
 	var s ConcertSnapshot
-	err := pool.QueryRow(ctx, q, userID, locationKey).Scan(&s.UserID, &s.LocationKey, &s.DedupKeys, &s.ComputedAt, &s.Complete, &s.RetryAfter, &s.ArtistRefs, &s.GenreHorizon)
+	err := pool.QueryRow(ctx, q, userID, locationKey).Scan(&s.UserID, &s.LocationKey, &s.DedupKeys, &s.ComputedAt, &s.Complete, &s.RetryAfter, &s.ArtistRefs, &s.GenreHorizon, &s.FailedArtists)
 	if err != nil {
 		if errors.Is(err, ErrNoRows) {
 			return ConcertSnapshot{}, false, nil
@@ -86,8 +90,8 @@ func HasAnyConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.
 // moment the scan finished rather than the moment the row was written.
 func UpsertConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, s ConcertSnapshot) error {
 	const q = `
-INSERT INTO user_concert_snapshots (user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, genre_horizon, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::jsonb, '{}'::jsonb), NULLIF($8::text, ''), now())
+INSERT INTO user_concert_snapshots (user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, genre_horizon, failed_artists, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::jsonb, '{}'::jsonb), NULLIF($8::text, ''), COALESCE($9::text[], '{}'), now())
 ON CONFLICT (user_id, location_key) DO UPDATE SET
   dedup_keys  = EXCLUDED.dedup_keys,
   computed_at = EXCLUDED.computed_at,
@@ -95,9 +99,10 @@ ON CONFLICT (user_id, location_key) DO UPDATE SET
   retry_after = EXCLUDED.retry_after,
   artist_refs = EXCLUDED.artist_refs,
   genre_horizon = EXCLUDED.genre_horizon,
+  failed_artists = EXCLUDED.failed_artists,
   updated_at  = now()
 `
-	_, err := pool.Exec(ctx, q, s.UserID, s.LocationKey, s.DedupKeys, s.ComputedAt, s.Complete, s.RetryAfter, nullableJSON(s.ArtistRefs), s.GenreHorizon)
+	_, err := pool.Exec(ctx, q, s.UserID, s.LocationKey, s.DedupKeys, s.ComputedAt, s.Complete, s.RetryAfter, nullableJSON(s.ArtistRefs), s.GenreHorizon, s.FailedArtists)
 	return err
 }
 

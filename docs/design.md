@@ -697,6 +697,8 @@ CREATE INDEX ON concert_cache(fetched_at);
 | `user_saved_concerts` | Phase 3 | Per-user stars. Primary key includes `dedup_key`, which is why §6.2 forbids folding the artist out of it. |
 | `user_subscribed_artists` | Phase 3 | Per-artist bell; drives instant notifications. |
 | `user_digest_sent` | Phase 3 | Exact net-new bookkeeping for email — one row per (user, `dedup_key`) already mailed. |
+| `user_alert_known` | Phase 3 (0036) | Shows an artist alert must not announce on a channel (`email` or `push`) because the person could already see them. Separate from `user_digest_sent` so a show noted here still reaches the weekly digest. Decision `docs/decisions/0001-what-an-alert-already-knows.md`, contract `docs/specs/pick-alerts.md`. |
+| `user_alert_baselines` | Phase 3 (0036) | `(user, artist, location_key)`: this artist's existing shows at this place have been noted. Until it exists a scan notes what it finds and announces nothing for that artist. Written only for an artist a complete scan searched in full: a target whose Ticketmaster lookup neither failed nor came back partial (those IDs are kept in `user_concert_snapshots.failed_artists`), or a non-pick artist seen only in a genre listing. An act alone never covers a current pick. Removed with the subscription. |
 | `rate_ledger` | Phase 3 | Per (user, source, UTC day) API call counter (§8.3). |
 | `mb_url_cache` | Phase 2 | MusicBrainz homepage resolutions, shared globally by normalized artist name. |
 | `venue_geo_cache` | Phase 2 | Nominatim geocodes by normalized place key. |
@@ -1015,6 +1017,16 @@ a two-deploy day was a day with no scan, no digest, and no janitor run — and
 nothing logged that. `jobs.DailyAt(hour, min)` computes the next real UTC
 occurrence instead, which makes restarts harmless and `RunOnStart: false`
 correct rather than dangerous.
+
+The janitor (daily) also deletes `user_alert_known` rows whose show has left
+`concerts`, and keeps `user_digest_sent` rows older than 180 days while their
+show is still in `concerts` (CF-B42).
+
+Routes added for pick alerts (CF-B42), all under `/api/me`: `POST /picks/alerts`
+`{"enabled": bool}` turns the bell on or off for every pick (200
+`{"alerts": n}`, 409 and no change past the subscription cap, 400 without
+`enabled`); `GET /picks` and `POST /picks` carry `alerts` on each pick;
+`DELETE /picks/{id}?alerts=off` removes the pick and its bell together.
 
 The janitor (daily) also deletes `invite_requests` rows: unanswered ones 90
 days after they were made, decided ones 30 days after the decision (CF-B38).

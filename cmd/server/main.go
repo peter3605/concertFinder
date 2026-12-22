@@ -944,6 +944,7 @@ func main() {
 			// bounds a burst.
 			r.Get("/picks", picksH.List)
 			r.Post("/picks", picksH.Add)
+			r.Post("/picks/alerts", picksH.SetAlerts)
 			r.Delete("/picks/{attractionID}", picksH.Delete)
 			r.With(artistSearchLimiter.Middleware).Get("/picks/search", picksH.Search)
 			// Genre picks (CF-31): top-level Ticketmaster genres, capped at 5.

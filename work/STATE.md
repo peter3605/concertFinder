@@ -30,9 +30,9 @@ widget App ID first).
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B42a, fix round 3 (Peter allowed it): stash 85d4514 applied on e704e57's tree. Order after it: CF-B47d
-  (stash 8be28c5, third round), CF-B42b, CF-B42c, CF-B44, CF-B48b.
-- The stashes stay until their task is committed.
+- Current task: CF-B47d, fix round 3 (Peter allowed it): stash 8be28c5. Then CF-B42b, CF-B42c, CF-B44, CF-B48b.
+- Second run done: CF-B42a passed after round 3 (1085 Go tests, migration 0036; next is 0037). Its stash 85d4514 is committed now
+  and can be dropped. For CF-B44: split the coverage rule out of `notifyAlerts` before adding to it (`CF-B42a-review.md`, Round 2).
 
 ## Merge pieces
 

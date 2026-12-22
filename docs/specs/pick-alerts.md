@@ -71,7 +71,8 @@ missed alert is milder than thirty wrong ones.
 With show status (CF-B43): a canceled show is never announced. While the channel is off or the artist has no baseline
 it is noted as known like any other, because the person could see it. Otherwise it is neither announced nor
 noted, so it is announced if it comes back. A show Ticketmaster moved to another day has a new key, and the new
-date is news: it may be announced, labelled "Rescheduled". A replaced row (`superseded_by`) is never a candidate.
+date is news: it may be announced, labelled "Rescheduled". A replaced row (`superseded_by`) is never
+announced: the sending workers drop it.
 
 With extra cities (CF-B47): each city is its own place with its own baselines, so a new city's first complete scan
 announces nothing. The sending workers keep their final unsent check inside the send lock, unchanged.

@@ -103,9 +103,14 @@ func ListCurrentLocations(ctx context.Context, pool *pgxpool.Pool) ([]UserLocati
 }
 
 // PruneOldDigestSent trims user_digest_sent rows for concerts long past.
-// A concert we sent 6 months ago will never appear in a snapshot again.
+//
+// A row also stays while its show is still in concerts (CF-B42): a show listed
+// more than 180 days ahead would otherwise be announced a second time.
 func PruneOldDigestSent(ctx context.Context, pool *pgxpool.Pool, days int) (int64, error) {
-	const q = `DELETE FROM user_digest_sent WHERE sent_at < now() - make_interval(days => $1)`
+	const q = `
+DELETE FROM user_digest_sent d
+WHERE d.sent_at < now() - make_interval(days => $1)
+  AND NOT EXISTS (SELECT 1 FROM concerts c WHERE c.dedup_key = d.dedup_key)`
 	tag, err := pool.Exec(ctx, q, days)
 	return tag.RowsAffected(), err
 }

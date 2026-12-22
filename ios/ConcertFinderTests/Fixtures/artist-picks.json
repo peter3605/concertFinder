@@ -3,11 +3,13 @@
     {
       "attraction_id": "K8vZ917Gku7",
       "name": "Brad Mehldau",
-      "genre": "Jazz"
+      "genre": "Jazz",
+      "alerts": true
     },
     {
       "attraction_id": "K8vZ9175Tr0",
-      "name": "Ghost"
+      "name": "Ghost",
+      "alerts": false
     }
   ],
   "max": 30

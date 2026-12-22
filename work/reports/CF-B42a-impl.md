@@ -86,3 +86,25 @@ Status: DONE
   after all mutations were reverted).
 - Tests changed or removed: none (alerts_test.go and alert_known_test.go only gained the new arguments in their calls).
 - Deviations: none. Questions: none.
+
+## Fix round 3
+
+Status: DONE
+- Merge: conflicts in `CLAUDE.md` (both bullets kept, alert bullet extended) and `notifyAlerts` resolved; `rg` finds no
+  markers. A canceled show by a baselined artist is now noted only on a channel that is off, and announced nowhere.
+- Migration renumbered to 0036 (both files, migration test, comments, design.md). `docs/conventions.md` next is 0037.
+- Timeout rule: in `searchOne`, resolve and fetch treat an error as cleanup only when `ctx.Err() != nil`.
+  TestTimedOutLookupIsNotCoveredByACompleteScan passes unchanged.
+- Tests added: internal/jobs/alerts_merge_test.go: TestAlertCanceledShowIsAnnouncedWhenItReturns,
+  TestAlertCanceledShowSeenBeforeTheBaselineIsNotAnnouncedOnReturn, TestAlertCanceledShowOnAChannelThatIsOffIsNoted,
+  TestAlertNewExtraCityAnnouncesOnlyWhatAppearsAfterItsFirstScan. internal/concerts/failed_targets_test.go:
+  TestSearchReportsATimedOutResolutionAsFailed (the resolve path; the existing test covers fetch).
+- Tests changed: internal/jobs/canceled_test.go TestScanDoesNotQueueACanceledShowForAnAlert: inserts a baseline in setup
+  and passes the new arguments to `enqueueNotifications`; assertions unchanged. None removed.
+- Checks: scripts/test.sh: 1078 tests passed, 0 failed, 1 skipped, last line "== all checks passed".
+- Golden files regenerated: none this round. Deviations: none. Questions: none.
+- Noticed, not changed: (1) `notifyAlerts` can still queue a replaced (`superseded_by`) key; the sending workers drop
+  it (`GetConcertsByDedupKeys`), so nothing is sent or recorded. (2) By reading: known rows are per person, not per
+  place, so if a new city's first scan finds a just-listed show that home also covers before home's scan does, it is
+  noted and home never alerts it. That follows the spec's Scan rule as written.
+  (3) Deleting a city keeps its baselines, so adding it again behaves like returning to an earlier place (decision 0001).

@@ -332,6 +332,29 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   newer in its own `UPDATE`. Merging merged shows keeps their per-event votes, and `ApplyMoves` is one
   candidate lookup per batch. Migration 0033's down file drops the columns, so a rollback
   keeps the older release working on `concerts.data`, whose status key it ignores.
+- **An alert announces only what appeared after its channel could have announced it (CF-B42).** The sent
+  ledger above cannot say "the person could already see this": turning a bell on for 30 picks would
+  announce every listed show, and so would a new city or push switched on months after email. Two tables
+  hold it (`docs/decisions/0001-what-an-alert-already-knows.md`, `docs/specs/pick-alerts.md`).
+  `user_alert_known` is per channel and **separate from `user_digest_sent`**, because the weekly digest
+  shares the `email` channel there and a show marked sent would silently leave the digest.
+  `user_alert_baselines` is per artist **and place** (`location_key`, radius included): until it exists,
+  `notifyAlerts` notes what a scan finds and announces nothing for that artist, and only a **complete**
+  scan writes one. Turning a bell on writes both from the feed the person already has, inside
+  `db.SubscribeArtistsWithBaseline`, the one function the single and bulk routes share. **Covered means
+  searched in full:** a baseline is written only for a target of a complete scan whose Ticketmaster lookup
+  neither failed nor came back partial (`concerts.SearchDeps.Failed` collects those IDs without making the scan
+  incomplete, which would be the rescan loop; they are stored in `user_concert_snapshots.failed_artists`), or
+  for a non-target, non-pick artist seen only in a genre listing. An act alone never covers a **current
+  pick**, because genre listings stop at a horizon; a pick counts as covered by a snapshot only if made more
+  than `ScanBudget` before it. The step runs for every
+  user with a bell, opted in or not, and notes shows for a channel that is off, so a channel switched on
+  later starts from now. Any error reading or writing either table announces nothing for that scan: a
+  missed alert is milder than thirty wrong ones. A new pick deletes the baseline held for its `tm:` ID.
+  A lookup that hit the Ticketmaster client's own timeout failed; only the scan's `ctx.Err()` is not a failure
+  (the two errors look alike). A canceled show (CF-B43) is noted as known only while the channel is off or
+  the artist has no baseline; otherwise it is neither announced nor noted, so its return is announced. Each
+  extra city (CF-B47) is its own place with its own baselines.
 - **APNs routing is per device, and a notification carries its address in two
   halves.** A device token belongs to exactly one APNs environment and the
   other host answers `BadDeviceToken` — which `push.Error.IsUnregistered`

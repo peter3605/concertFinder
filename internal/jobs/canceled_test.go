@@ -237,7 +237,12 @@ func TestScanDoesNotQueueACanceledShowForAnAlert(t *testing.T) {
 	live, gone := mk("The Band", "2027-03-04", ""), mk("The Band Again", "2027-03-05", concerts.StatusCanceled)
 	// Both are by the subscribed artist ID, as a scan's results are.
 	w := &ScanConcertsWorker{Pool: e.pool, River: rc}
-	w.enqueueNotifications(e.ctx, db.User{ID: u, InstantNotifyOptIn: true, Email: "x@example.test", PushOptIn: true}, []concerts.Concert{live, gone})
+	// The artist is already baselined here, or nothing would be announced (CF-B42).
+	loc := concerts.Location{Latitude: 45.5152, Longitude: -122.6784, RadiusMiles: 50}
+	if err := db.WriteAlertBaselines(e.ctx, e.pool, u, LocationKey(loc), []string{"spotify-artist"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	w.enqueueNotifications(e.ctx, db.User{ID: u, InstantNotifyOptIn: true, Email: "x@example.test", PushOptIn: true}, []concerts.Concert{live, gone}, loc, true, nil, nil)
 
 	rows, err := e.pool.Query(e.ctx, `SELECT kind, args FROM river_job WHERE kind IN ('send_instant_notify', 'send_push')`)
 	if err != nil {

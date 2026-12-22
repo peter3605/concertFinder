@@ -401,7 +401,7 @@ func goldenNeedsPicks() concertsResponse {
 func goldenArtistPicks() picksListResponse {
 	return picksListResponse{
 		Picks: []db.ArtistPick{
-			{AttractionID: "K8vZ917Gku7", Name: "Brad Mehldau", Genre: "Jazz"},
+			{AttractionID: "K8vZ917Gku7", Name: "Brad Mehldau", Genre: "Jazz", Alerts: true},
 			{AttractionID: "K8vZ9175Tr0", Name: "Ghost"},
 		},
 		Max: db.MaxArtistPicks,

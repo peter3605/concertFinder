@@ -42,7 +42,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| CF-B42a | Alerts for picks: server, and what counts as already known | | in progress |
+| CF-B42a | Alerts for picks: server, and what counts as already known | | done |
 | CF-B42b | Alerts for picks: site | CF-B42a | todo |
 | CF-B42c | Alerts for picks: app | CF-B42a | todo |
 | CF-B43a | Show status and notices: server and email | | done |
@@ -62,7 +62,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B47a | More than one city: storage, routes, nightly scans, digest, send lock, janitor | | done |
 | CF-B47b | More than one city: the feed and refresh across cities | CF-B47a | done |
 | CF-B47c | More than one city: site | CF-B47b | done |
-| CF-B47d | More than one city: iOS | CF-B47b | todo |
+| CF-B47d | More than one city: iOS | CF-B47b | in progress |
 | CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | done |
 | CF-B48b | 1.3.0 store text, review notes and privacy text for whatever passed after CF-B48 | CF-B42c, CF-B44, CF-B47d | todo |
 
