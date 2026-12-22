@@ -79,6 +79,8 @@ is a decision; the orchestrator does not reopen it.
     baselines stay. No show list is left.
   - `TestRemoveSongkickMigrationDeletesOnlySongkickCounters` fails now and then (once in this run): `internal/rate`'s test setup empties
     `rate_ledger` in the database both packages share. Fix: give one of them its own database. It can turn CI red at random.
+    Resolved 2026-12-22: CF-B51. `TestSearchFindsASmallArtistThroughMusicBrainz` (`internal/fallback/chain_test.go`) has the same weakness,
+    with a short window; nobody has seen it fail. Assumed: left as it is.
 
 - **2026-12-22, from CF-B47d: groom a small story?** The city polling tests wait on the real 10 s poll, so the full iOS run is 480 to 500 s
   here (the loop's limit is 600 s) and the CI job went from about 7 to 15 minutes. Fix: let tests set the poll interval. Recommended before

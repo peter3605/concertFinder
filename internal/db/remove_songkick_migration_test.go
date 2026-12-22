@@ -1,22 +1,22 @@
-package db
+package db_test
 
 import (
 	"context"
 	"os"
 	"testing"
+
+	"github.com/peterho/concertfinder/internal/testdb"
 )
 
 // Migration 0032 deletes the retired source's quota counters and nothing
 // else (CF-B40): Ticketmaster's rows, in both ledgers, survive it.
+// Its own database: another package's setup empties rate_ledger (CF-B24, CF-B51).
 func TestRemoveSongkickMigrationDeletesOnlySongkickCounters(t *testing.T) {
-	pool := testPool(t)
+	pool := testdb.Isolated(t, "../../migrations")
 	ctx := context.Background()
-	user := insertTestUser(t, pool, userOptIns{})
+	user := alertMigrationUser(t, pool)
 
 	const day = "2001-02-03"
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM rate_ledger_account WHERE day = $1`, day)
-	})
 	for _, q := range []string{
 		`INSERT INTO rate_ledger (user_id, source, day, count) VALUES ('` + user.String() + `', 'songkick', '` + day + `', 7), ('` + user.String() + `', 'ticketmaster', '` + day + `', 9)`,
 		`INSERT INTO rate_ledger_account (source, day, count) VALUES ('songkick', '` + day + `', 7), ('ticketmaster', '` + day + `', 9)`,

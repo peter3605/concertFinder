@@ -71,6 +71,8 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B48b | 1.3.0 store text, review notes and privacy text for whatever passed after CF-B48 | CF-B42c, CF-B44b, CF-B44d, CF-B47d | done |
 | CF-B48c | 1.3.0 store, review and privacy text: extra cities in the app (only if CF-B47d passes) | CF-B47d | done |
 | CF-B49 | A removed city's scan no longer writes its show list back (server; before 1.3.0) | CF-B47a | done |
+| CF-B51 | The Songkick migration test gets its own database | | done |
+| CF-B50 | A scan running during a Spotify disconnect writes nothing Spotify-derived back (server; before 1.3.0) | CF-B49 | in progress |
 
 ## Merging in pieces
 

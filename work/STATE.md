@@ -28,6 +28,7 @@ empty feed with "Try again" can still show; tapping a show outside the chosen ci
 
 ## Now
 
+- Two fixes asked for by Peter, 2026-12-22, before 1.3.0: CF-B51 (flaky test) passed first time (1199 Go tests); CF-B50 (Spotify disconnect race) in progress.
 - CF-B49 (2026-12-22, asked for by Peter): passed first time (1199 Go tests). One full run failed on an unrelated shared-database test race; logged in `BLOCKED.md`.
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
