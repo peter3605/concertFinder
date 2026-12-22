@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -121,6 +122,26 @@ ON CONFLICT DO NOTHING
 `, oldKey, newKey); err != nil {
 		return err
 	}
+	// An on-sale reminder is once per show, so it follows the show for
+	// everyone, saver or alert holder (CF-B44b), with every reminder of the
+	// same night: another act's row may be the one that was reminded. A row
+	// that already left the night counts only if it shares an event ID, as in
+	// ListOwedOnSaleReminders. Spelled arrayoverlap because a test counts
+	// MoveCandidates' lookups by their SQL operator.
+	if _, err := tx.Exec(ctx, `
+INSERT INTO user_show_notices (user_id, dedup_key, kind, channel, sent_at)
+SELECT n.user_id, $2, n.kind, n.channel, n.sent_at
+FROM user_show_notices n
+JOIN concerts a ON a.dedup_key = $1
+LEFT JOIN concerts o ON o.dedup_key = n.dedup_key
+WHERE n.kind = 'on_sale'
+  AND (n.dedup_key = $1
+    OR (o.event_key = a.event_key
+      AND (o.superseded_by IS NULL OR arrayoverlap(o.tm_event_ids, a.tm_event_ids))))
+ON CONFLICT DO NOTHING
+`, oldKey, newKey); err != nil {
+		return err
+	}
 	// Already saved on the new date: that save stays and says where it came from.
 	if _, err := tx.Exec(ctx, `
 UPDATE user_saved_concerts nw
@@ -186,7 +207,7 @@ func ResolveSuperseded(ctx context.Context, q interface {
 	return key, nil
 }
 
-// Notice kinds. CF-B44 adds on_sale.
+// Status notice kinds. The on-sale reminder's is NoticeOnSale.
 const (
 	NoticeCanceled  = "canceled"
 	NoticePostponed = "postponed"
@@ -268,10 +289,53 @@ type NoticeKey struct {
 // RecordShowNotices writes the ledger for what was actually sent. Idempotent.
 // Called after the send, never before: a failed send must stay owed so the next
 // sweep retries it (CFI-7).
+//
+// An on-sale reminder is also recorded under the key its show has by now, so a
+// move that lands during the send does not leave the new key owed (CF-B44b).
 func RecordShowNotices(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, ch Channel, keys []NoticeKey) error {
 	if len(keys) == 0 {
 		return nil
 	}
+	var onSale []string
+	for _, k := range keys {
+		if k.Kind == NoticeOnSale {
+			onSale = append(onSale, k.DedupKey)
+		}
+	}
+	if len(onSale) == 0 {
+		return insertShowNotices(ctx, pool, userID, ch, keys)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// The share lock orders this against MoveSaves: either this waits for the
+	// move and reads the new key, or the move's UPDATE waits for these rows and
+	// then copies them. In dedup_key order, as UpsertConcerts locks.
+	if _, err := tx.Exec(ctx,
+		`SELECT dedup_key FROM concerts WHERE dedup_key = ANY($1) ORDER BY dedup_key FOR SHARE`, onSale); err != nil {
+		return err
+	}
+	all := append([]NoticeKey(nil), keys...)
+	for _, k := range onSale {
+		now, err := ResolveSuperseded(ctx, tx, k)
+		if err != nil {
+			return err
+		}
+		if now != k {
+			all = append(all, NoticeKey{DedupKey: now, Kind: NoticeOnSale})
+		}
+	}
+	if err := insertShowNotices(ctx, tx, userID, ch, all); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func insertShowNotices(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, userID uuid.UUID, ch Channel, keys []NoticeKey) error {
 	dk := make([]string, len(keys))
 	kinds := make([]string, len(keys))
 	for i, k := range keys {
@@ -282,7 +346,7 @@ INSERT INTO user_show_notices (user_id, dedup_key, kind, channel)
 SELECT $1, k, kd, $2 FROM unnest($3::text[], $4::text[]) AS t(k, kd)
 ON CONFLICT (user_id, dedup_key, kind, channel) DO NOTHING
 `
-	_, err := pool.Exec(ctx, q, userID, string(ch), dk, kinds)
+	_, err := db.Exec(ctx, q, userID, string(ch), dk, kinds)
 	return err
 }
 

@@ -51,6 +51,16 @@ is a decision; the orchestrator does not reopen it.
     listed show, as happens today.
   Answer:
 
+- **2026-12-21, CF-B44, decided, reversible: on-sale reminders are off until you set `ON_SALE_REMINDER_HOURS`.** CFI-11 says a merge with
+  nothing set behaves as before, and this starts sending mail and push. The on-sale time on cards does not need it. Recommended: 24, set
+  before submitting 1.3.0 (`docs/checklists/after-merge.md`, CF-B44; decision 0004).
+  Answer:
+
+- **2026-12-21, from CF-B44b: groom two small stories?** (1) A canceled or postponed notice can go out twice if the show moves to another
+  day during the send; on-sale reminders already guard against it. (2) `db.TestScanCachedConcerts` failed once: it compares the
+  database's clock with Go's over a 1 ns window, so it can turn a run red at random. Assumed: left as they are.
+  Answer:
+
 ## Blocked tasks
 
 - **CF-B47d, other cities in the iOS app. Stash `CF-B47d blocked (round 3)`, sha `94e1a3baedf695d79ee61b16e66fb0c719d8e540`** (iOS

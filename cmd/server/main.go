@@ -590,7 +590,21 @@ func main() {
 		// an hourly sweep queues one send per person and channel that is owed
 		// something, and the send delivers it. No setting: both ride the
 		// existing alert switches.
-		sweepNotices := &jobs.SweepShowNoticesWorker{Pool: pool}
+		//
+		// The same sweep also asks who is owed a reminder that tickets are
+		// about to go on sale (CF-B44b), when ON_SALE_REMINDER_HOURS is set.
+		onSaleLead := time.Duration(cfg.OnSaleReminderHours) * time.Hour
+		homeFallback := jobs.FallbackLocation{
+			Latitude:    cfg.UserLatitude,
+			Longitude:   cfg.UserLongitude,
+			RadiusMiles: cfg.UserRadiusMiles,
+		}
+		if onSaleLead > 0 {
+			logger.Info("on-sale reminders enabled", "hours_before", cfg.OnSaleReminderHours)
+		} else {
+			logger.Info("on-sale reminders off", "set", "ON_SALE_REMINDER_HOURS")
+		}
+		sweepNotices := &jobs.SweepShowNoticesWorker{Pool: pool, OnSaleLead: onSaleLead, Fallback: homeFallback}
 		river.AddWorker(workers, sweepNotices)
 		noticeWorker := &jobs.SendShowNoticeWorker{
 			Pool:             pool,
@@ -602,6 +616,18 @@ func main() {
 			noticeWorker.Push = apnsClient
 		}
 		river.AddWorker(workers, noticeWorker)
+		onSaleWorker := &jobs.SendOnSaleReminderWorker{
+			Pool:             pool,
+			Sender:           emailSender,
+			UnsubscribeBase:  cfg.SiteBaseURL,
+			UnsubscribeToken: unsubscribeH.Token,
+			Lead:             onSaleLead,
+			Fallback:         homeFallback,
+		}
+		if apnsClient != nil {
+			onSaleWorker.Push = apnsClient
+		}
+		river.AddWorker(workers, onSaleWorker)
 		river.AddWorker(workers, &jobs.JanitorWorker{Pool: pool})
 		// Registered whether or not Apple is configured now, so a revocation
 		// queued while it was keeps retrying (and lands once it is again)

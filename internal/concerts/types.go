@@ -325,11 +325,10 @@ type vote struct {
 }
 
 // recordVote adds a Ticketmaster listing's answer and recomputes Status and
-// Sales. Per
-// event ID the newest answer stands (the more alive one on a tie, so the
-// result is the same in any order); across IDs the most alive wins. A listing
-// that is not Ticketmaster's votes on nothing. A concert that is itself the
-// result of a merge brings its per-ID votes, not just its one Status, so
+// Sales. Per event ID the newest answer stands (the more alive one on a tie, so
+// the result is the same in any order); across IDs the most alive wins. A
+// listing that is not Ticketmaster's votes on nothing. A concert that is itself
+// the result of a merge brings its per-ID votes, not just its one Status, so
 // merging merged shows gives what merging the raw listings once would.
 func (c *Concert) recordVote(from Concert) {
 	if !from.voted {

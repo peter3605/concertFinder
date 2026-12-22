@@ -50,8 +50,8 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B43b | Show status: site, and server cleanup | CF-B43a | done |
 | CF-B43c | Show status: app | CF-B43a | done |
 | CF-B44a | On-sale times: decode, store, serve | CF-B43a | done |
-| CF-B44b | On-sale reminders: sweep, email, push, setting | CF-B42a, CF-B44a | in progress |
-| CF-B44c | On-sale line: site | CF-B44a | todo |
+| CF-B44b | On-sale reminders: sweep, email, push, setting | CF-B42a, CF-B44a | done |
+| CF-B44c | On-sale line: site | CF-B44a | in progress |
 | CF-B44d | On-sale line: app | CF-B44a | todo |
 | CF-B45a | Share a show: server page and site | CF-B38b, CF-B43a | done |
 | CF-B45b | Share a show: app | CF-B45a | done |

@@ -71,9 +71,11 @@ public one. It goes away when that moment passes, and the next one takes its pla
 **Which shows:** `on_sale_at` later than now and at most the lead time away; not canceled or postponed; not replaced; still upcoming.
 
 **Once:** the ledger is `user_show_notices` with kind `on_sale`. A person who has an `on_sale` row on that channel for any row with the same
-`event_key` gets no second one, so two acts of one bill are one reminder. When the on-sale time moves before the reminder went out, the
+`event_key` gets no second one, so two acts of one bill are one reminder. A row that was replaced (`superseded_by`) counts for its old night
+only towards shows sharing a Ticketmaster event ID with it: another show booked into that night gets its own reminder. When the on-sale time moves before the reminder went out, the
 reminder moves with it; after it went out there is no second one. When a show moves to another day (`MoveSaves`), everyone's `on_sale`
-rows are copied to the new key, saver or not.
+rows are copied to the new key, saver or not, by the same rule. A send records the key each show has at that moment too, so a move
+that lands during the send does not cause a second one.
 
 **How:** the hourly sweep that already asks who is owed a status notice asks this question too and queues one job per person and
 channel (its own args, unique over non-terminal states). The job asks again, sends one message for everything owed, and records what

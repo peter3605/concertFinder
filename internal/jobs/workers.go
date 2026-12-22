@@ -1277,9 +1277,23 @@ func (w *JanitorWorker) Work(ctx context.Context, _ *river.Job[JanitorArgs]) err
 // the format whose disagreement with the first would delete the snapshot a
 // user is actively looking at.
 func (w *JanitorWorker) pruneStaleSnapshots(ctx context.Context) (int64, error) {
-	locs, err := db.ListCurrentLocations(ctx, w.Pool)
+	keep, err := currentLocationKeys(ctx, w.Pool)
 	if err != nil {
 		return 0, err
+	}
+	return db.PruneStaleSnapshots(ctx, w.Pool, keep, 30)
+}
+
+// currentLocationKeys is every saved place that counts: each person's home, and
+// every extra city of an account that may use them (CF-B47a). One that may not
+// (a Spotify account's) is left out: its snapshot is neither read nor
+// refreshed, and keeping it would hold the row forever. The trap is the
+// reverse: leaving cities out here ages out a current city's snapshot after 30
+// days, and the next read finds nothing.
+func currentLocationKeys(ctx context.Context, pool *pgxpool.Pool) ([]db.CurrentLocationKey, error) {
+	locs, err := db.ListCurrentLocations(ctx, pool)
+	if err != nil {
+		return nil, err
 	}
 	keep := make([]db.CurrentLocationKey, 0, len(locs))
 	for _, l := range locs {
@@ -1292,14 +1306,9 @@ func (w *JanitorWorker) pruneStaleSnapshots(ctx context.Context) (int64, error) 
 			}),
 		})
 	}
-	// Every extra city of an account that may use them is kept too (CF-B47a).
-	// One that may not (a Spotify account's) is not: its snapshot is neither
-	// read nor refreshed, and keeping it would hold the row forever. The trap
-	// is the reverse: leaving cities out here ages out a current city's
-	// snapshot after 30 days, and the next read finds nothing.
-	cities, err := db.ListUsableUserCities(ctx, w.Pool)
+	cities, err := db.ListUsableUserCities(ctx, pool)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	for _, c := range cities {
 		keep = append(keep, db.CurrentLocationKey{
@@ -1307,7 +1316,7 @@ func (w *JanitorWorker) pruneStaleSnapshots(ctx context.Context) (int64, error) 
 			LocationKey: LocationKey(CityLocation(c)),
 		})
 	}
-	return db.PruneStaleSnapshots(ctx, w.Pool, keep, 30)
+	return keep, nil
 }
 
 // FanoutSendDigestWorker enqueues one SendDigestArgs per opted-in user with

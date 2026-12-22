@@ -110,6 +110,50 @@ func saleTime(s string) time.Time {
 	return t.UTC()
 }
 
+// decodeSales reads an event's sales object (CF-B44). Whatever is not of the
+// documented type or shape, at any level, reads as unknown: no error, and the
+// rest of the event is unaffected. A startTBD or startTBA that is not a boolean
+// leaves the public start unknown, since it may have meant "to be determined".
+// A presale that cannot be read is left out. A presale's description and url
+// are never decoded (see Presale).
+func decodeSales(raw json.RawMessage) (publicStart time.Time, presales []Presale) {
+	var sales struct {
+		Public   json.RawMessage `json:"public"`
+		Presales json.RawMessage `json:"presales"`
+	}
+	if json.Unmarshal(raw, &sales) != nil {
+		return time.Time{}, nil
+	}
+	var pub struct {
+		StartDateTime string `json:"startDateTime"`
+		StartTBD      bool   `json:"startTBD"`
+		StartTBA      bool   `json:"startTBA"`
+	}
+	if json.Unmarshal(sales.Public, &pub) == nil && !pub.StartTBD && !pub.StartTBA {
+		publicStart = saleTime(pub.StartDateTime)
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(sales.Presales, &list) != nil {
+		return publicStart, nil
+	}
+	for _, item := range list {
+		var ps struct {
+			Name          string `json:"name"`
+			StartDateTime string `json:"startDateTime"`
+			EndDateTime   string `json:"endDateTime"`
+		}
+		if json.Unmarshal(item, &ps) != nil {
+			continue
+		}
+		presales = append(presales, Presale{
+			Name:  presaleName(ps.Name),
+			Start: saleTime(ps.StartDateTime),
+			End:   saleTime(ps.EndDateTime),
+		})
+	}
+	return publicStart, presales
+}
+
 // StatusRead reports whether the listing's status is a fact Ticketmaster gave:
 // marked as read, or carrying a status at all (which no earlier release wrote).
 func (e Event) StatusRead() bool { return e.StatusKnown || e.Status != "" }
@@ -181,20 +225,9 @@ type eventsResp struct {
 					Code string `json:"code"`
 				} `json:"status"`
 			} `json:"dates"`
-			// Sales is when tickets go on sale; see Event.PublicStart and
-			// Presale for what is left out on purpose.
-			Sales struct {
-				Public struct {
-					StartDateTime string `json:"startDateTime"`
-					StartTBD      bool   `json:"startTBD"`
-					StartTBA      bool   `json:"startTBA"`
-				} `json:"public"`
-				Presales []struct {
-					Name          string `json:"name"`
-					StartDateTime string `json:"startDateTime"`
-					EndDateTime   string `json:"endDateTime"`
-				} `json:"presales"`
-			} `json:"sales"`
+			// Sales is when tickets go on sale, read on its own by decodeSales:
+			// a shape we did not expect there must not fail the whole page.
+			Sales           json.RawMessage `json:"sales"`
 			Classifications []struct {
 				Primary bool `json:"primary"`
 				Genre   struct {
@@ -476,18 +509,7 @@ func decodeEvents(resp eventsResp) []Event {
 				genre = g
 			}
 		}
-		var publicStart time.Time
-		if pub := e.Sales.Public; !pub.StartTBD && !pub.StartTBA {
-			publicStart = saleTime(pub.StartDateTime)
-		}
-		var presales []Presale
-		for _, ps := range e.Sales.Presales {
-			presales = append(presales, Presale{
-				Name:  presaleName(ps.Name),
-				Start: saleTime(ps.StartDateTime),
-				End:   saleTime(ps.EndDateTime),
-			})
-		}
+		publicStart, presales := decodeSales(e.Sales)
 		events = append(events, Event{
 			PublicStart: publicStart,
 			Presales:    presales,

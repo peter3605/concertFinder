@@ -224,6 +224,24 @@ func (SendShowNoticeArgs) Kind() string { return "send_show_notice" }
 // non-terminal state, so two sweeps in a row queue one send. Terminal states stay
 // out, so a finished job does not block the notice owed next week.
 func (SendShowNoticeArgs) InsertOpts() river.InsertOpts {
+	return noticeInsertOpts()
+}
+
+// SendOnSaleReminderArgs sends one person's owed on-sale reminders on one
+// channel as one message (CF-B44b). It names no shows, like SendShowNoticeArgs.
+type SendOnSaleReminderArgs struct {
+	UserID  uuid.UUID `json:"user_id"`
+	Channel string    `json:"channel"` // "email" | "push"
+}
+
+func (SendOnSaleReminderArgs) Kind() string { return "send_on_sale_reminder" }
+
+// InsertOpts: see SendShowNoticeArgs.InsertOpts.
+func (SendOnSaleReminderArgs) InsertOpts() river.InsertOpts {
+	return noticeInsertOpts()
+}
+
+func noticeInsertOpts() river.InsertOpts {
 	return river.InsertOpts{
 		MaxAttempts: EmailMaxAttempts,
 		UniqueOpts: river.UniqueOpts{

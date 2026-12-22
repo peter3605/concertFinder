@@ -64,3 +64,8 @@ None.
 ## Invariants
 - CFI-1, CFI-5: the query is per person; an artist match uses only their own snapshot; logs carry user IDs only. CFI-4: no Ticketmaster call.
 - CFI-7: existing opt-ins only, one per channel, recorded after sending. CFI-11: unset is off. CFI-12: no real mail or push in tests.
+
+## Changes
+- Fix round 1 (`work/reports/CF-B44b-review.md`): the blocker and the Should fix, as the review words them, with the tests it lists. The spec's
+  "Once" paragraph has been amended; `CLAUDE.md` and `docs/design.md` follow it. Status notices keep their behaviour: their own
+  move-during-send gap is not part of this task.
