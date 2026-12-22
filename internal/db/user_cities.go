@@ -144,7 +144,7 @@ func DeleteUserCity(ctx context.Context, pool *pgxpool.Pool, userID, id uuid.UUI
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	if found, err := lockUserPlaces(ctx, tx, userID); err != nil || !found {
+	if found, _, err := lockUserPlaces(ctx, tx, userID); err != nil || !found {
 		return false, err
 	}
 	var c UserCity

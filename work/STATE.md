@@ -9,6 +9,9 @@ Every task in `PLAN.md` is done; nothing is blocked. Draft PR #130; nothing merg
 
 **Since then: CF-B49**, a removed city's scan no longer writes its show list back, so the privacy text is true (the branch tip).
 
+**Also CF-B51 and CF-B50** (2026-12-22): a flaky test has its own database, and a scan running during a Spotify disconnect writes nothing
+Spotify-derived back. The branch tip is now CF-B50.
+
 **Done this run:** CF-B47d, more than one city in the app (c7624ad). A tapped alert for a show in another city opens it, and a pull-to-refresh
 on a removed city goes back to All. CF-B48c: the 1.3.0 store, review and privacy text covers extra cities (3d00075).
 Done in earlier runs: CF-B38 to CF-B46, CF-B47's server and site, CF-B48's first two parts.
@@ -28,7 +31,7 @@ empty feed with "Try again" can still show; tapping a show outside the chosen ci
 
 ## Now
 
-- Two fixes asked for by Peter, 2026-12-22, before 1.3.0: CF-B51 (flaky test) passed first time (1199 Go tests); CF-B50 (Spotify disconnect race) in progress.
+- Two fixes asked for by Peter, 2026-12-22, before 1.3.0: CF-B51 (flaky test) passed first time (1199 Go tests); CF-B50 (Spotify disconnect race) passed first time (1220 Go tests). Both done.
 - CF-B49 (2026-12-22, asked for by Peter): passed first time (1199 Go tests). One full run failed on an unrelated shared-database test race; logged in `BLOCKED.md`.
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd

@@ -17,7 +17,7 @@ func upsertSnapshot(ctx context.Context, pool *pgxpool.Pool, s db.ConcertSnapsho
 	key := func(c db.UserCity) string {
 		return jobs.LocationKey(jobs.CityLocation(c))
 	}
-	wrote, err := db.UpsertConcertSnapshot(ctx, pool, s, key, s.LocationKey)
+	wrote, err := db.UpsertConcertSnapshot(ctx, pool, s, false, key, s.LocationKey)
 	if err == nil && !wrote {
 		err = errors.New("snapshot not written: not a current place of this user")
 	}

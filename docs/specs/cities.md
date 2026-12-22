@@ -55,7 +55,8 @@ that know nothing of cities are unaffected. An unknown or not-this-user's `city`
 - **A snapshot is written only for a current place (CF-B49).** Every write to `user_concert_snapshots` locks the person's `users` row,
   reads their places, and skips the write unless the key is home's, a city's, or, for someone with no saved home, the server's
   fallback. `DELETE /cities/{id}` takes the same lock first, so a scan under way or queued cannot write a removed city's list back.
-  A scan whose write is skipped ends quietly: no alerts, no baselines, no retry.
+  A scan whose write is skipped ends quietly: no alerts, no baselines, no retry. The same lock and the same skip apply to a
+  scan that used the Spotify profile once the account has disconnected (CF-B50).
 - `DisconnectSpotify` keeps cities, as it keeps the home location.
 
 ## Clients

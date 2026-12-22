@@ -128,8 +128,14 @@ func (s *TokenService) AccessTokenFor(ctx context.Context, userID uuid.UUID) (st
 		if err != nil {
 			return "", fmt.Errorf("encrypt rotated refresh token: %w", err)
 		}
-		if err := db.UpdateRefreshToken(ctx, s.Pool, user.ID, ct, nonce); err != nil {
+		stored, err := db.UpdateRefreshToken(ctx, s.Pool, user.ID, ct, nonce)
+		if err != nil {
 			return "", fmt.Errorf("persist rotated refresh token: %w", err)
+		}
+		if !stored {
+			// Disconnected while we were refreshing (CF-B50): the token is
+			// neither kept nor used.
+			return "", ErrSpotifyDisconnected
 		}
 	}
 	s.store(userID, tok.AccessToken, tok.ExpiresAt)

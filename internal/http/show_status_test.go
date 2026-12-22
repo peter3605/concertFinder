@@ -73,7 +73,7 @@ func TestFeedAndSavedListCarryStatusAndNothingInternal(t *testing.T) {
 		return c
 	}
 	canceled, postponed, normal := mk("Cancel Hall", concerts.StatusCanceled, "SECRETID1"), mk("Later Hall", concerts.StatusPostponed, "SECRETID2"), mk("Normal Hall", "", "SECRETID3")
-	if err := jobs.PersistScanResults(ctx, pool, v.userID, loc, jobs.FallbackLocation(loc), []concerts.Concert{canceled, postponed, normal}, true, nil); err != nil {
+	if err := jobs.PersistScanResults(ctx, pool, v.userID, loc, jobs.FallbackLocation(loc), false, []concerts.Concert{canceled, postponed, normal}, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []concerts.Concert{canceled, postponed} {
@@ -149,19 +149,19 @@ func TestSavedListFollowsAMovedShowAndSaysSo(t *testing.T) {
 	}
 	before := show(oldStart, time.Now().Add(-2*time.Hour))
 	after := show(newStart, time.Now().Add(-time.Hour))
-	if err := jobs.PersistScanResults(ctx, pool, mover.userID, loc, jobs.FallbackLocation(loc), []concerts.Concert{before}, true, nil); err != nil {
+	if err := jobs.PersistScanResults(ctx, pool, mover.userID, loc, jobs.FallbackLocation(loc), false, []concerts.Concert{before}, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := db.SaveConcert(ctx, pool, mover.userID, before.DedupKey, 100); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	// The other person's feed holds the old date, unsaved.
-	if err := jobs.PersistScanResults(ctx, pool, other.userID, loc, jobs.FallbackLocation(loc), []concerts.Concert{before}, true, nil); err != nil {
+	if err := jobs.PersistScanResults(ctx, pool, other.userID, loc, jobs.FallbackLocation(loc), false, []concerts.Concert{before}, true, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	// A scan finds Ticketmaster's new date for the same event.
-	if err := jobs.PersistScanResults(ctx, pool, mover.userID, loc, jobs.FallbackLocation(loc), []concerts.Concert{after}, true, nil); err != nil {
+	if err := jobs.PersistScanResults(ctx, pool, mover.userID, loc, jobs.FallbackLocation(loc), false, []concerts.Concert{after}, true, nil); err != nil {
 		t.Fatal(err)
 	}
 

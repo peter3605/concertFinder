@@ -86,20 +86,29 @@ func HasAnyConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.
 	return ok, err
 }
 
-// lockUserPlaces takes the lock that orders every snapshot write against
-// DeleteUserCity (CF-B49): both hold the person's users row until commit. Only
-// they take it; adding a city or changing home does not, and is not ordered
-// against a snapshot write. It must be the transaction's first statement, so
-// what is read next is what the previous holder committed. NO KEY UPDATE, not
-// UPDATE, which would also block every insert with a foreign key to users.
-// Reports false when there is no such user.
-func lockUserPlaces(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (bool, error) {
-	var id uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID).Scan(&id)
+// lockUserPlaces takes the person's users row until commit. It orders every
+// snapshot write against DeleteUserCity (CF-B49), and every write of
+// Spotify-derived data against DisconnectSpotify (CF-B50). Its takers are the
+// snapshot writers, SaveAffinityProfile, DeleteUserCity and DisconnectSpotify;
+// adding a city or changing home does not take it, and is not ordered against
+// a snapshot write. It must be the transaction's first statement, so what is
+// read next is what the previous holder committed. NO KEY UPDATE, not UPDATE,
+// which would also block every insert with a foreign key to users. found is
+// false when there is no such user; connected is HasSpotifyCredential as of
+// the lock.
+func lockUserPlaces(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (found, connected bool, err error) {
+	var u User
+	err = tx.QueryRow(ctx, `
+SELECT COALESCE(spotify_user_id, ''), encrypted_refresh_token, refresh_token_nonce
+FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID).
+		Scan(&u.SpotifyUserID, &u.EncryptedRefreshToken, &u.RefreshTokenNonce)
 	if errors.Is(err, ErrNoRows) {
-		return false, nil
+		return false, false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, false, err
+	}
+	return true, u.HasSpotifyCredential(), nil
 }
 
 // userPlaceKeys returns the location keys of the person's home and cities, and
@@ -131,16 +140,19 @@ SELECT true, latitude, longitude, radius_miles FROM user_locations WHERE user_id
 // is a current place of the user's: home, one of their cities, or, with no
 // saved home, fallbackKey, where such a person is scanned and read. The lock,
 // the check and the write share a transaction, so a city cannot be deleted
-// between them. Reports whether it wrote.
-func writeSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, key string,
+// between them. When the scan used the Spotify profile (usedProfile), it also
+// writes nothing unless the account is still connected (CF-B50): a disconnect
+// deleted these lists, and this one holds Spotify artist IDs, names and
+// genres. Reports whether it wrote.
+func writeSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, key string, usedProfile bool,
 	locationKey func(UserCity) string, fallbackKey, q string, args ...any) (bool, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	found, err := lockUserPlaces(ctx, tx, userID)
-	if err != nil || !found {
+	found, connected, err := lockUserPlaces(ctx, tx, userID)
+	if err != nil || !found || (usedProfile && !connected) {
 		return false, err
 	}
 	keys, hasHome, err := userPlaceKeys(ctx, tx, userID, locationKey)
@@ -165,7 +177,9 @@ func writeSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, ke
 //
 // It writes nothing, and reports false, when the snapshot's place is no longer
 // the user's (CF-B49, writeSnapshot): a scan outlives the city it was for.
-func UpsertConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, s ConcertSnapshot,
+// Likewise when usedProfile says Spotify profile artists went into the scan
+// and the account has since disconnected (CF-B50).
+func UpsertConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, s ConcertSnapshot, usedProfile bool,
 	locationKey func(UserCity) string, fallbackKey string) (bool, error) {
 	const q = `
 INSERT INTO user_concert_snapshots (user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, genre_horizon, failed_artists, updated_at)
@@ -180,7 +194,7 @@ ON CONFLICT (user_id, location_key) DO UPDATE SET
   failed_artists = EXCLUDED.failed_artists,
   updated_at  = now()
 `
-	return writeSnapshot(ctx, pool, s.UserID, s.LocationKey, locationKey, fallbackKey, q,
+	return writeSnapshot(ctx, pool, s.UserID, s.LocationKey, usedProfile, locationKey, fallbackKey, q,
 		s.UserID, s.LocationKey, s.DedupKeys, s.ComputedAt, s.Complete, s.RetryAfter, nullableJSON(s.ArtistRefs), s.GenreHorizon, s.FailedArtists)
 }
 
@@ -203,8 +217,9 @@ ON CONFLICT (user_id, location_key) DO UPDATE SET
 // sleeping.
 //
 // Like UpsertConcertSnapshot it writes nothing, and reports false, for a place
-// that is no longer the user's (CF-B49).
-func MarkSnapshotQuotaWait(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, key string, until time.Time,
+// that is no longer the user's (CF-B49), or for a disconnected account when
+// usedProfile is true (CF-B50).
+func MarkSnapshotQuotaWait(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, key string, until time.Time, usedProfile bool,
 	locationKey func(UserCity) string, fallbackKey string) (bool, error) {
 	const q = `
 INSERT INTO user_concert_snapshots (user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, updated_at)
@@ -213,7 +228,7 @@ ON CONFLICT (user_id, location_key) DO UPDATE SET
   retry_after = GREATEST(user_concert_snapshots.retry_after, EXCLUDED.retry_after),
   updated_at  = now()
 `
-	return writeSnapshot(ctx, pool, userID, key, locationKey, fallbackKey, q, userID, key, until)
+	return writeSnapshot(ctx, pool, userID, key, usedProfile, locationKey, fallbackKey, q, userID, key, until)
 }
 
 // nullableJSON passes an empty body as SQL NULL, so the COALESCE above turns

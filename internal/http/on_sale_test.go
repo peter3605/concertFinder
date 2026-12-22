@@ -72,7 +72,7 @@ func TestFeedSavedAndDiscoverCarrySales(t *testing.T) {
 	}
 	sold := mk("Sale Hall", "S1", testSales(time.Date(2027, 1, 9, 15, 0, 0, 0, time.UTC)))
 	plain := mk("Plain Hall", "S2", nil)
-	if err := jobs.PersistScanResults(ctx, pool, v.userID, loc, jobs.FallbackLocation(loc), []concerts.Concert{sold, plain}, true, nil); err != nil {
+	if err := jobs.PersistScanResults(ctx, pool, v.userID, loc, jobs.FallbackLocation(loc), false, []concerts.Concert{sold, plain}, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []concerts.Concert{sold, plain} {

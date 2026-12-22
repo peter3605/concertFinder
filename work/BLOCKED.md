@@ -86,6 +86,10 @@ is a decision; the orchestrator does not reopen it.
   here (the loop's limit is 600 s) and the CI job went from about 7 to 15 minutes. Fix: let tests set the poll interval. Recommended before
   more polling tests are added. Assumed: left as it is.
 
+- **2026-12-22, from CF-B50: groom a small story?** If a Spotify token refresh is under way when someone disconnects, and Spotify sends back no
+  new refresh token, `AccessTokenFor` still keeps the access token in memory. For up to an hour a scan of that account could call Spotify;
+  what it reads can't be stored. Found by reading, older than this work. Fix: re-read the account before keeping the token. Assumed: left as it is.
+
 ## Blocked tasks
 
 None. The entries below are kept for their answers.

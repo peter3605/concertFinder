@@ -170,7 +170,7 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 		return fmt.Errorf("load genre picks: %w", err)
 	}
 	genres := genreTargets(genrePicks)
-	targets, err := w.targetsFor(ctx, user, len(genres) > 0)
+	targets, usedProfile, err := w.targetsFor(ctx, user, len(genres) > 0)
 	if errors.Is(err, spotify.ErrQuotaExceeded) {
 		return w.waitForSpotifyQuota(ctx, user, job.Args)
 	}
@@ -258,15 +258,16 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 	// Persist partial results too — a half-filled page beats an empty one —
 	// but record that they're partial so the SWR handler keeps treating the
 	// snapshot as stale instead of sitting on it for the full window.
-	wrote, err := persistScanResults(ctx, w.Pool, user.ID, loc, w.Fallback, found, incomplete == nil, retryAfter, genreHorizon, failed)
+	wrote, err := persistScanResults(ctx, w.Pool, user.ID, loc, w.Fallback, usedProfile, found, incomplete == nil, retryAfter, genreHorizon, failed)
 	if err != nil {
 		return err
 	}
 	if !wrote {
-		// The place was removed while this scan was queued or running
-		// (CF-B49). Nothing is owed for it: no alerts, no baselines, and no
-		// retry even when the scan was incomplete.
-		slog.Info("scan_concerts: place no longer current, snapshot not written", "user", user.ID)
+		// While this scan was queued or running the place was removed
+		// (CF-B49), or the account disconnected Spotify and the scan used the
+		// profile (CF-B50). Nothing is owed for it: no alerts, no baselines,
+		// and no retry even when the scan was incomplete.
+		slog.Info("scan_concerts: place or spotify connection gone, snapshot not written", "user", user.ID)
 		return nil
 	}
 	// Quota accounting goes on the success line too (read before the deferred
@@ -343,7 +344,8 @@ func (w *ScanConcertsWorker) waitForSpotifyQuota(ctx context.Context, user db.Us
 	loc := concerts.Location{Latitude: args.Latitude, Longitude: args.Longitude, RadiusMiles: args.RadiusMiles}
 	markCtx, cancel := detached(ctx, persistBudget)
 	defer cancel()
-	wrote, err := db.MarkSnapshotQuotaWait(markCtx, w.Pool, user.ID, LocationKey(loc), now.Add(d), cityKey, fallbackKey(w.Fallback))
+	// Always counted as using the profile: it is the profile being waited for.
+	wrote, err := db.MarkSnapshotQuotaWait(markCtx, w.Pool, user.ID, LocationKey(loc), now.Add(d), true, cityKey, fallbackKey(w.Fallback))
 	switch {
 	case err != nil:
 		// The snooze matters more than the marker: without the marker the
@@ -351,8 +353,8 @@ func (w *ScanConcertsWorker) waitForSpotifyQuota(ctx context.Context, user db.Us
 		// lost. Log and snooze anyway.
 		slog.Warn("scan_concerts: recording spotify quota wait failed", "user", user.ID, "err", err)
 	case !wrote:
-		// No snooze: there is nothing left to scan for (CF-B49).
-		slog.Info("scan_concerts: place no longer current, not waiting on spotify quota", "user", user.ID)
+		// No snooze: there is nothing left to wait for (CF-B49, CF-B50).
+		slog.Info("scan_concerts: place or spotify connection gone, not waiting on spotify quota", "user", user.ID)
 		return nil
 	}
 	slog.Info("scan_concerts snoozed: spotify quota exceeded", "user", user.ID, "location", LocationKey(loc), "snooze", d)
@@ -373,15 +375,16 @@ func (w *ScanConcertsWorker) waitForSpotifyQuota(ctx context.Context, user db.Us
 // Exported so a test can drive the real write path for two users colliding
 // on one dedup_key without standing up the Spotify and Ticketmaster halves
 // of a scan.
-func PersistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, fallback FallbackLocation, found []concerts.Concert, complete bool, retryAfter *time.Time) error {
-	_, err := persistScanResults(ctx, pool, userID, loc, fallback, found, complete, retryAfter, "", nil)
+func PersistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, fallback FallbackLocation, usedProfile bool, found []concerts.Concert, complete bool, retryAfter *time.Time) error {
+	_, err := persistScanResults(ctx, pool, userID, loc, fallback, usedProfile, found, complete, retryAfter, "", nil)
 	return err
 }
 
 // persistScanResults reports whether the snapshot was written; it is not when
-// the place is no longer the user's (CF-B49). The shared rows are written
+// the place is no longer the user's (CF-B49), or usedProfile is true and the
+// account has disconnected Spotify (CF-B50). The shared rows are written
 // either way: they belong to nobody.
-func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, fallback FallbackLocation, found []concerts.Concert, complete bool, retryAfter *time.Time, genreHorizon string, failed []string) (bool, error) {
+func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, fallback FallbackLocation, usedProfile bool, found []concerts.Concert, complete bool, retryAfter *time.Time, genreHorizon string, failed []string) (bool, error) {
 	dedupKeys := make([]string, len(found))
 	rows := make([]db.ConcertRow, len(found))
 	for i, c := range found {
@@ -406,7 +409,7 @@ func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUI
 		ArtistRefs:    artistRefs,
 		GenreHorizon:  genreHorizon,
 		FailedArtists: failed,
-	})
+	}, usedProfile)
 }
 
 // mergeGenreResults folds a scan's genre listings into its artist results.
@@ -479,7 +482,7 @@ func detached(ctx context.Context, d time.Duration) (context.Context, context.Ca
 // still writes, which is the whole point of the step existing separately.
 type concertStore interface {
 	UpsertConcerts(ctx context.Context, rows []db.ConcertRow) error
-	UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) (bool, error)
+	UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot, usedProfile bool) (bool, error)
 }
 
 // poolStore is the production concertStore — the package-level db helpers
@@ -499,8 +502,8 @@ func (s poolStore) UpsertConcerts(ctx context.Context, rows []db.ConcertRow) err
 	return nil
 }
 
-func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) (bool, error) {
-	return db.UpsertConcertSnapshot(ctx, s.pool, snap, cityKey, fallbackKey(s.fallback))
+func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot, usedProfile bool) (bool, error) {
+	return db.UpsertConcertSnapshot(ctx, s.pool, snap, usedProfile, cityKey, fallbackKey(s.fallback))
 }
 
 // persistScan writes a finished scan's results on a context detached from the
@@ -512,13 +515,13 @@ func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSna
 // Writing on it failed both statements and returned the error to river, which
 // retried the entire fan-out — spending the day's quota again to recompute a
 // snapshot that had already been assembled and thrown away.
-func persistScan(ctx context.Context, store concertStore, rows []db.ConcertRow, snap db.ConcertSnapshot) (bool, error) {
+func persistScan(ctx context.Context, store concertStore, rows []db.ConcertRow, snap db.ConcertSnapshot, usedProfile bool) (bool, error) {
 	persistCtx, cancel := detached(ctx, persistBudget)
 	defer cancel()
 	if err := store.UpsertConcerts(persistCtx, rows); err != nil {
 		return false, err
 	}
-	return store.UpsertConcertSnapshot(persistCtx, snap)
+	return store.UpsertConcertSnapshot(persistCtx, snap, usedProfile)
 }
 
 // quotaAttrs renders a scan's per-source accounting as log attributes, one
@@ -599,10 +602,13 @@ func scanQuotaFor(targets []concerts.Target, genres int) int {
 // Spotify's quota (spotify.ErrQuotaExceeded) is returned as an error even
 // when there are picks: it is temporary, and Work snoozes on it; see
 // waitForSpotifyQuota.
-func (w *ScanConcertsWorker) targetsFor(ctx context.Context, user db.User, hasGenres bool) ([]concerts.Target, error) {
+//
+// The bool reports whether any profile artist is in the list, which the
+// snapshot write needs (CF-B50).
+func (w *ScanConcertsWorker) targetsFor(ctx context.Context, user db.User, hasGenres bool) ([]concerts.Target, bool, error) {
 	picks, err := db.ListArtistPicks(ctx, w.Pool, user.ID)
 	if err != nil {
-		return nil, fmt.Errorf("load picks: %w", err)
+		return nil, false, fmt.Errorf("load picks: %w", err)
 	}
 	var profile []spotify.ScoredArtist
 	if user.SpotifyUserID != "" && w.Affinity != nil {
@@ -613,10 +619,12 @@ func (w *ScanConcertsWorker) targetsFor(ctx context.Context, user db.User, hasGe
 		case errors.Is(err, auth.ErrSpotifyDisconnected) && (len(picks) > 0 || hasGenres):
 			slog.Info("scan_concerts: spotify disconnected, scanning picks only", "user", user.ID, "picks", len(picks))
 		default:
-			return nil, err
+			return nil, false, err
 		}
 	}
-	return mergeTargets(pickTargets(picks), profileTargets(profile), spotify.MaxScoredArtists), nil
+	targets := mergeTargets(pickTargets(picks), profileTargets(profile), spotify.MaxScoredArtists)
+	// Picks lead the list, so anything past them came from the profile.
+	return targets, len(targets) > min(len(picks), spotify.MaxScoredArtists), nil
 }
 
 // pickTargets turns hand picks into concert-search targets. Each carries its
@@ -1102,6 +1110,20 @@ func (w *SendDigestWorker) digest(ctx context.Context, user db.User) error {
 	sendKeys = sendKeys[:0]
 	for _, c := range fresh {
 		sendKeys = append(sendKeys, c.DedupKey)
+	}
+	// What is about to be mailed was read while the account was connected. If
+	// it has since disconnected, it was built from data it revoked (CF-B50):
+	// nothing is sent or recorded. An account already disconnected when the
+	// digest started reads a picks-only list and is mailed as usual.
+	if user.HasSpotifyCredential() {
+		current, err := db.GetUserByID(ctx, w.Pool, user.ID)
+		if err != nil {
+			return err
+		}
+		if !current.HasSpotifyCredential() {
+			slog.Info("digest: spotify disconnected while composing, not sent", "user", user.ID)
+			return nil
+		}
 	}
 	unsub := w.UnsubscribeBase + "/api/unsubscribe?token=" + w.UnsubscribeToken(user.ID)
 	msg := email.RenderDigest(audienceFor(user, w.UnsubscribeBase, unsub), fresh, moreEvents, matches.Chosen)

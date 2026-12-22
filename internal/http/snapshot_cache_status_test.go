@@ -47,7 +47,7 @@ func TestCachedFeedShowsAChangeAnotherPersonsScanStored(t *testing.T) {
 	}
 	persist := func(v *viewer, cs ...concerts.Concert) {
 		t.Helper()
-		if err := jobs.PersistScanResults(ctx, pool, v.userID, loc, jobs.FallbackLocation(loc), cs, true, nil); err != nil {
+		if err := jobs.PersistScanResults(ctx, pool, v.userID, loc, jobs.FallbackLocation(loc), false, cs, true, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

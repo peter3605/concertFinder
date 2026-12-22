@@ -78,10 +78,10 @@ var writers = []struct {
 	{"upsert", func(e guardEnv, u uuid.UUID, p place) (bool, error) {
 		return UpsertConcertSnapshot(e.ctx, e.pool, ConcertSnapshot{
 			UserID: u, LocationKey: p.key(), DedupKeys: []string{"show"}, ComputedAt: time.Now(), Complete: true,
-		}, guardKey, fallbackAt.key())
+		}, false, guardKey, fallbackAt.key())
 	}},
 	{"quota wait", func(e guardEnv, u uuid.UUID, p place) (bool, error) {
-		return MarkSnapshotQuotaWait(e.ctx, e.pool, u, p.key(), time.Now().Add(time.Hour), guardKey, fallbackAt.key())
+		return MarkSnapshotQuotaWait(e.ctx, e.pool, u, p.key(), time.Now().Add(time.Hour), false, guardKey, fallbackAt.key())
 	}},
 }
 

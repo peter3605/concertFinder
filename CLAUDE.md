@@ -74,7 +74,12 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   that user crashes its goroutine instead of returning
   `auth.ErrSpotifyDisconnected`. Deleting our copy does not revoke the grant at
   Spotify's end; both clients link to spotify.com/account/apps rather than
-  implying otherwise.
+  implying otherwise. **Deleting is not enough while work is under way
+  (CF-B50):** `DisconnectSpotify` takes `lockUserPlaces` first, and afterwards
+  the show list of a scan that used the profile, the profile save and a
+  rotated credential are all skipped (a digest already composed is not sent).
+  A new write of Spotify-derived data must take that lock and check
+  `HasSpotifyCredential` under it, or a running job puts the data back.
 - **Refresh tokens are AES-256-GCM encrypted at rest** with a per-token nonce. Key comes from the `ENCRYPTION_KEY` env var, which production renders from SSM `/concertfinder/ENCRYPTION_KEY`. Never log or return tokens.
 - **Spotify redirect URI is `https://127.0.0.1:3000/api/auth/callback`** for local dev (`https://<domain>/api/auth/callback` in prod) — `http://localhost` is rejected by Spotify as of Nov 2025. The path is not `/callback`: the handler is mounted under `/api/auth`, and a dashboard entry pointing at `/callback` hits the SPA catch-all instead, so login silently completes into a logged-out app.
 - **PKCE flow only.** Implicit Grant is deprecated. Authorization Code without PKCE is not used.
