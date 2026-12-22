@@ -99,3 +99,11 @@ Checks on the TestFlight build:
   unchanged, because the app part (CF-B47d) is blocked: the app shows the home city only, as before.
 - [ ] On a test account without Spotify, add two cities on the site. Good: "All" shows shows from every city with no
   duplicates, each city alone shows its own, removing one takes its shows away. The next weekly digest covers all three.
+
+## CF-B42 (site, any time after piece 3)
+
+- [ ] On an account without Spotify: Settings shows a bell by each picked artist; turning one on asks how to tell you if email alerts
+  are off, and nothing is on until you press something. Look at it on a narrow phone and in dark mode.
+- [ ] Create a new account: the picks step shows one alerts switch, off. With it on, Continue asks how to tell you, then the feed opens.
+- [ ] The bell on a concert card and the one in Settings agree for the same artist, both ways (CF-B42d).
+- [ ] The night after: no burst of alerts for shows that were already listed. The next newly added show gives one email.

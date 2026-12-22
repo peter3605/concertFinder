@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { AlertPrompt } from '@/components/alert-prompt';
 import { EmailAddressForm } from '@/components/email-sign-in';
 import { LocationBar } from '@/components/location-bar';
 import { LocationPrompt } from '@/components/location-prompt';
 import { PicksEditor, type PickCounts } from '@/components/picks-editor';
 import { apiFetch, mutatingFetch, NETWORK_ERROR_MESSAGE, statusMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { hasSpotify, type Location, type Me } from '@/lib/types';
+import { hasSpotify, needsAlertChannel, type Location, type Me } from '@/lib/types';
 import { useDocumentTitle } from '@/lib/use-document-title';
 
 type Step = 'name' | 'email' | 'location' | 'picks';
@@ -38,6 +40,8 @@ const STEP_TITLES: Record<Step, string> = {
 //            deployment's default city, which is probably not theirs.
 //   picks    Artists or genres, at least one. With neither, the server has
 //            nothing to scan and answers needs_picks instead of queueing one.
+//            One switch, off by default, turns alerts on for the artists
+//            picked (CF-B42).
 //
 // The concerts page sends people here when its response says needs_picks or
 // the account has no name. A Spotify account never sees it: its library is
@@ -224,15 +228,82 @@ function LocationStep({
   );
 }
 
+// What the feed says when the switch was on and the alerts did not take.
+const ALERTS_FAILED = "Alerts couldn't be turned on. You can try again in Settings.";
+
 function PicksStep({ onDone }: { onDone: () => void }) {
   const [counts, setCounts] = useState<PickCounts>({ artists: 0, genres: 0 });
   const onCounts = useCallback((c: PickCounts) => setCounts(c), []);
+  const [alerts, setAlerts] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Alerts are on and there is nowhere to send them: ask before the feed.
+  const [asking, setAsking] = useState(false);
+  const { auth } = useAuth();
+  const navigate = useNavigate();
   const any = counts.artists + counts.genres > 0;
+
+  async function finish() {
+    // Nothing is sent unless the switch is on, and visible.
+    if (!alerts || counts.artists === 0) {
+      onDone();
+      return;
+    }
+    setBusy(true);
+    let ok = false;
+    try {
+      const r = await mutatingFetch('/api/me/picks/alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: true }),
+      });
+      ok = r.ok;
+    } catch {
+      ok = false;
+    }
+    // A failure does not hold the person here: the feed says what happened.
+    // Picks is always the last step, so this goes where onDone would.
+    if (!ok) {
+      navigate('/', { replace: true, state: { notice: ALERTS_FAILED } });
+      return;
+    }
+    if (auth.kind === 'signed_in' && needsAlertChannel(auth.me)) {
+      setAsking(true);
+      return;
+    }
+    onDone();
+  }
+
+  if (asking) {
+    return (
+      <AlertPrompt
+        name="your artists"
+        takeFocus
+        addAddress={
+          <>
+            <Link to="/settings" className="text-primary underline">
+              Add one in Settings
+            </Link>
+            , then turn on instant notifications there.
+          </>
+        }
+        onDone={onDone}
+      />
+    );
+  }
+
   return (
     <StepCard description="Pick artists, genres, or both. Your feed shows their upcoming concerts near you, and you can change these in Settings.">
-      <PicksEditor onCountsChange={onCounts} />
-      <Button onClick={onDone} disabled={!any}>
-        {any ? 'Show my concerts' : 'Pick at least one artist or genre'}
+      <PicksEditor
+        onCountsChange={onCounts}
+        underArtists={
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="pick-alerts">Alert me when my artists add a show near me</Label>
+            <Switch id="pick-alerts" checked={alerts} onCheckedChange={setAlerts} disabled={busy} />
+          </div>
+        }
+      />
+      <Button onClick={finish} disabled={!any || busy}>
+        {busy ? 'Saving…' : any ? 'Show my concerts' : 'Pick at least one artist or genre'}
       </Button>
     </StepCard>
   );

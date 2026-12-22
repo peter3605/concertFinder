@@ -30,7 +30,9 @@ widget App ID first).
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B42b (brief written in the first run). Then CF-B42c, CF-B44, CF-B48b.
+- Current task: CF-B42d. Then CF-B42c, CF-B44, CF-B48b.
+- CF-B42b passed first time (1086 Go tests). It turned up an old bug: the site's card and /subscribe bells send `tm%3A<id>`, the server
+  stores it undecoded, and it matches no act. Added CF-B42d for it, with the review's onboarding race. Server decodes, 0037 repairs.
 - CF-B47d blocked again after round 3: polling fixed and tested, but the final review found `openEvent` ignores cities. Stash 94e1a3b.
 - iOS full run: 438 s without CF-B47d's last tests, 508 s with; the limit is 600 s. With CF-B47d stashed it is far shorter.
 - Second run done: CF-B42a passed after round 3 (1085 Go tests, migration 0036; next is 0037). Its stash 85d4514 is committed now

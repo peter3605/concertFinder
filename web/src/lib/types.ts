@@ -10,6 +10,7 @@ export type Me = {
   email?: string;
   digest_opt_in?: boolean;
   instant_notify_opt_in?: boolean;
+  push_opt_in?: boolean;
   // Providers this account can sign in with: "apple", "email", "spotify".
   auth_methods?: string[];
 };
@@ -24,6 +25,12 @@ export function hasSpotify(me: Me): boolean {
   return me.spotify_user_id !== '';
 }
 
+// Whether an alert that is on has nowhere to go: neither email alerts nor
+// push. The weekly digest does not carry alerts.
+export function needsAlertChannel(me: Me): boolean {
+  return !me.instant_notify_opt_in && !me.push_opt_in;
+}
+
 // A name to show for the account. The Spotify ID was the old fallback and is
 // empty for everyone who signed in another way.
 export function accountName(me: Me): string {
@@ -31,7 +38,13 @@ export function accountName(me: Me): string {
 }
 
 // GET /api/me/picks and /api/me/genres. Every name here is Ticketmaster's.
-export type ArtistPick = { attraction_id: string; name: string; genre?: string };
+export type ArtistPick = {
+  attraction_id: string;
+  name: string;
+  genre?: string;
+  // The bell: a subscription to "tm:<attraction_id>".
+  alerts: boolean;
+};
 export type GenrePick = { genre_id: string; name: string };
 export type PickSearchResult = {
   attraction_id: string;

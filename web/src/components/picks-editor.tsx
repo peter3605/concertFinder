@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, Plus, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Bell, Check, Loader2, Plus, Search, X } from 'lucide-react';
+import { AlertPrompt } from '@/components/alert-prompt';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +26,9 @@ const PICK_ERRORS: Record<number, string> = {
   502: "Ticketmaster isn't answering right now. Try again in a moment.",
 };
 
+// 409 from the bell is the subscription limit, not the picks limit above.
+const ALERT_LIMIT = "You've reached the limit on alerts. Turn one off to add another.";
+
 export type PickCounts = { artists: number; genres: number };
 
 // Artists and genres the user chose themselves, searched on Ticketmaster.
@@ -34,7 +38,19 @@ export type PickCounts = { artists: number; genres: number };
 // library misses (picks are searched first, then the Spotify profile fills
 // the rest). Nothing here touches Spotify, so it carries no Spotify
 // attribution, whoever is looking.
-export function PicksEditor({ onCountsChange }: { onCountsChange?: (c: PickCounts) => void }) {
+//
+// `bells` adds an alert toggle to each picked artist (Settings). Onboarding
+// has none, and passes its one switch for all of them as `underArtists`,
+// shown once an artist is picked.
+export function PicksEditor({
+  onCountsChange,
+  bells = false,
+  underArtists,
+}: {
+  onCountsChange?: (c: PickCounts) => void;
+  bells?: boolean;
+  underArtists?: ReactNode;
+}) {
   const [artists, setArtists] = useState<ArtistPick[]>([]);
   const [maxArtists, setMaxArtists] = useState(30);
   const [genres, setGenres] = useState<GenrePick[]>([]);
@@ -47,6 +63,11 @@ export function PicksEditor({ onCountsChange }: { onCountsChange?: (c: PickCount
   // the same pick in flight together let the server's ordering decide.
   const pending = useRef(new Set<string>());
   const [, force] = useState(0);
+  // The attraction ID whose bell was last turned on, while the "how should we
+  // tell you?" prompt may be needed; and whether it has been answered, so it
+  // is asked once per visit.
+  const [promptFor, setPromptFor] = useState<string | null>(null);
+  const promptAnswered = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,13 +147,48 @@ export function PicksEditor({ onCountsChange }: { onCountsChange?: (c: PickCount
     return run(`a:${p.attraction_id}`, async () => {
       setArtists((xs) => xs.filter((x) => x.attraction_id !== p.attraction_id));
       try {
-        const r = await mutatingFetch(`/api/me/picks/${encodeURIComponent(p.attraction_id)}`, {
+        // alerts=off always: with the pick gone nothing searches for the
+        // artist, so a bell left on would promise alerts that cannot come.
+        const r = await mutatingFetch(`/api/me/picks/${encodeURIComponent(p.attraction_id)}?alerts=off`, {
           method: 'DELETE',
         });
         if (!r.ok) throw new Error(String(r.status));
       } catch {
         setArtists((xs) => (xs.some((x) => x.attraction_id === p.attraction_id) ? xs : [...xs, p]));
         setErr(`Couldn't remove ${p.name}. Try again.`);
+      }
+    });
+  }
+
+  function toggleAlert(p: ArtistPick) {
+    return run(`a:${p.attraction_id}`, async () => {
+      const on = !p.alerts;
+      const set = (alerts: boolean) =>
+        setArtists((xs) => xs.map((x) => (x.attraction_id === p.attraction_id ? { ...x, alerts } : x)));
+      const failed = `Couldn't turn ${on ? 'on' : 'off'} alerts for ${p.name}. Try again.`;
+      set(on);
+      try {
+        // The colon stays literal. The server's router does not decode %3A,
+        // so encoding the whole ID would store an alert that matches nothing.
+        const r = await mutatingFetch(
+          `/api/me/subscribed-artists/tm:${encodeURIComponent(p.attraction_id)}`,
+          on
+            ? {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ display_name: p.name }),
+              }
+            : { method: 'DELETE' },
+        );
+        if (!r.ok) {
+          set(!on);
+          setErr(r.status === 409 ? ALERT_LIMIT : failed);
+          return;
+        }
+        if (on && !promptAnswered.current) setPromptFor(p.attraction_id);
+      } catch {
+        set(!on);
+        setErr(failed);
       }
     });
   }
@@ -173,6 +229,8 @@ export function PicksEditor({ onCountsChange }: { onCountsChange?: (c: PickCount
 
   const pickedIDs = new Set(artists.map((a) => a.attraction_id));
   const atArtistCap = artists.length >= maxArtists;
+  // Only while that bell is still on: the prompt says it is.
+  const prompted = artists.find((a) => a.attraction_id === promptFor && a.alerts);
 
   return (
     <div className="flex flex-col gap-6">
@@ -194,15 +252,29 @@ export function PicksEditor({ onCountsChange }: { onCountsChange?: (c: PickCount
         {artists.length > 0 && (
           <ul className="flex flex-wrap gap-2" aria-label="Artists you picked">
             {artists.map((a) => (
-              <li key={a.attraction_id}>
-                <Badge variant="secondary" className="gap-1 py-1 pl-2.5 pr-1 text-sm font-normal">
-                  {a.name}
+              <li key={a.attraction_id} className="min-w-0 max-w-full">
+                <Badge variant="secondary" className="max-w-full gap-1 py-1 pl-2.5 pr-1 text-sm font-normal">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{a.name}</span>
+                  {bells && (
+                    // aria-disabled, not disabled: a disabled button drops
+                    // keyboard focus on every press. run() ignores repeats.
+                    <button
+                      type="button"
+                      onClick={() => toggleAlert(a)}
+                      aria-pressed={a.alerts}
+                      aria-disabled={pending.current.has(`a:${a.attraction_id}`)}
+                      aria-label={`Alerts for ${a.name}`}
+                      className="shrink-0 rounded-full p-0.5 hover:bg-background/60 aria-disabled:opacity-50 coarse:p-2"
+                    >
+                      <Bell className={cn('h-3.5 w-3.5', a.alerts && 'fill-current text-primary')} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => removeArtist(a)}
                     disabled={pending.current.has(`a:${a.attraction_id}`)}
                     aria-label={`Remove ${a.name}`}
-                    className="rounded-full p-0.5 hover:bg-background/60"
+                    className="shrink-0 rounded-full p-0.5 hover:bg-background/60 coarse:p-2"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -211,12 +283,35 @@ export function PicksEditor({ onCountsChange }: { onCountsChange?: (c: PickCount
             ))}
           </ul>
         )}
+        {bells && artists.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Turn on a bell to hear when that artist adds a show near you.
+          </p>
+        )}
+        {prompted && (
+          <AlertPrompt
+            name={prompted.name}
+            addAddress={
+              <>
+                <a href="#account-email" className="text-primary underline">
+                  Add one above
+                </a>
+                , then press Email me again.
+              </>
+            }
+            onDone={() => {
+              promptAnswered.current = true;
+              setPromptFor(null);
+            }}
+          />
+        )}
         <ArtistSearch
           pickedIDs={pickedIDs}
           disabled={atArtistCap}
           isPending={(id) => pending.current.has(`a:${id}`)}
           onAdd={addArtist}
         />
+        {artists.length > 0 && underArtists}
       </section>
 
       <section className="flex flex-col gap-3" aria-labelledby="picks-genres">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FilterBar } from '@/components/filter-bar';
@@ -50,6 +50,9 @@ export default function ConcertsPage() {
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const { auth } = useAuth();
+  // Something onboarding has to say once the person is here (CF-B42).
+  const notice = (useLocation().state as { notice?: string } | null)?.notice ?? null;
+  const navigate = useNavigate();
   const spotify = auth.kind === 'signed_in' && hasSpotify(auth.me);
   // A brand-new Spotify account, on the fallback city, that has not yet said
   // where it is. The feed is not read until it does (or chooses the default
@@ -294,6 +297,7 @@ export default function ConcertsPage() {
           ))}
         </div>
       )}
+      <ActionError message={notice} onDismiss={() => navigate('.', { replace: true, state: null })} />
       <ActionError message={refreshError} onDismiss={() => setRefreshError(null)} />
       <ActionError message={actionError} onDismiss={dismissActionError} />
       {/* The bar and the list stay mounted across a filter change — the fetch
