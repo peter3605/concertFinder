@@ -240,6 +240,14 @@ func goldenShowStatus() concertsResponse {
 			Links: []concerts.TicketLink{{Source: "ticketmaster", URL: "https://www.ticketmaster.com/event/example"}},
 		}
 	}
+	// CF-B44: one show says when its tickets go on sale; the others carry no sales.
+	onSale := ev("44444444444444444444444444444444", "Black Cat", "dd44dd44dd44dd44dd44dd44dd44dd44", "", "", false)
+	onSale.Sales = &concerts.Sales{
+		PublicStart: time.Date(2026, 8, 28, 14, 0, 0, 0, time.UTC),
+		Presales: []concerts.Presale{{Name: "Artist Presale",
+			Start: time.Date(2026, 8, 27, 14, 0, 0, 0, time.UTC), End: time.Date(2026, 8, 28, 2, 0, 0, 0, time.UTC)}},
+		Timezone: "America/New_York",
+	}
 	return concertsResponse{
 		Location: concerts.Location{Latitude: 38.8951, Longitude: -77.0364, RadiusMiles: 50},
 		Count:    4,
@@ -247,7 +255,7 @@ func goldenShowStatus() concertsResponse {
 			ev("11111111111111111111111111111111", "9:30 Club", "aa11aa11aa11aa11aa11aa11aa11aa11", "canceled", "", true),
 			ev("22222222222222222222222222222222", "The Anthem", "bb22bb22bb22bb22bb22bb22bb22bb22", "postponed", "", true),
 			ev("33333333333333333333333333333333", "Lincoln Theatre", "cc33cc33cc33cc33cc33cc33cc33cc33", "rescheduled", "2026-08-29", true),
-			ev("44444444444444444444444444444444", "Black Cat", "dd44dd44dd44dd44dd44dd44dd44dd44", "", "", false),
+			onSale,
 		},
 		Facets:     facetSet{Genres: []facet{{Value: "hardcore punk", Count: 4}}, Venues: []facet{}},
 		ComputedAt: &computed,

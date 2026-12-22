@@ -65,6 +65,49 @@ type Event struct {
 	// cached blob has to read as old as its row, not as old as its first
 	// decode.
 	AsOf time.Time `json:"-"`
+	// PublicStart is when tickets go on sale to the public (UTC), zero when
+	// Ticketmaster does not say or says it is to be determined; Presales are
+	// the sales that come before it, as reported; Timezone is dates.timezone
+	// (CF-B44). All omitted when empty, so a listing cached before they
+	// existed decodes as unknown.
+	PublicStart time.Time `json:",omitzero"`
+	Presales    []Presale `json:",omitempty"`
+	Timezone    string    `json:",omitempty"`
+}
+
+// Presale is one of sales.presales. Its description and url are deliberately
+// never decoded: that is where presale codes live (CF-B44).
+type Presale struct {
+	Name  string    `json:",omitempty"`
+	Start time.Time `json:",omitzero"`
+	End   time.Time `json:",omitzero"`
+}
+
+// maxPresaleName is how many characters of a presale's name are kept.
+const maxPresaleName = 80
+
+// presaleName is a presale's name as it may be shown: trimmed and cut, and
+// dropped altogether when it could be carrying a code or a password.
+func presaleName(s string) string {
+	s = strings.TrimSpace(s)
+	lower := strings.ToLower(s)
+	if strings.Contains(lower, "code") || strings.Contains(lower, "password") {
+		return ""
+	}
+	if r := []rune(s); len(r) > maxPresaleName {
+		s = strings.TrimSpace(string(r[:maxPresaleName]))
+	}
+	return s
+}
+
+// saleTime parses a sales time as UTC. A time that is missing, is not RFC 3339
+// or falls before 2000 (a placeholder) is unknown: the zero time.
+func saleTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil || t.UTC().Year() < 2000 {
+		return time.Time{}
+	}
+	return t.UTC()
 }
 
 // StatusRead reports whether the listing's status is a fact Ticketmaster gave:
@@ -138,6 +181,20 @@ type eventsResp struct {
 					Code string `json:"code"`
 				} `json:"status"`
 			} `json:"dates"`
+			// Sales is when tickets go on sale; see Event.PublicStart and
+			// Presale for what is left out on purpose.
+			Sales struct {
+				Public struct {
+					StartDateTime string `json:"startDateTime"`
+					StartTBD      bool   `json:"startTBD"`
+					StartTBA      bool   `json:"startTBA"`
+				} `json:"public"`
+				Presales []struct {
+					Name          string `json:"name"`
+					StartDateTime string `json:"startDateTime"`
+					EndDateTime   string `json:"endDateTime"`
+				} `json:"presales"`
+			} `json:"sales"`
 			Classifications []struct {
 				Primary bool `json:"primary"`
 				Genre   struct {
@@ -419,7 +476,22 @@ func decodeEvents(resp eventsResp) []Event {
 				genre = g
 			}
 		}
+		var publicStart time.Time
+		if pub := e.Sales.Public; !pub.StartTBD && !pub.StartTBA {
+			publicStart = saleTime(pub.StartDateTime)
+		}
+		var presales []Presale
+		for _, ps := range e.Sales.Presales {
+			presales = append(presales, Presale{
+				Name:  presaleName(ps.Name),
+				Start: saleTime(ps.StartDateTime),
+				End:   saleTime(ps.EndDateTime),
+			})
+		}
 		events = append(events, Event{
+			PublicStart: publicStart,
+			Presales:    presales,
+			Timezone:    e.Dates.Timezone,
 			Lineup:      lineup,
 			IsFestival:  isFestival,
 			ID:          e.ID,

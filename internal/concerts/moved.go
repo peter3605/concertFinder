@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,7 +31,12 @@ func RowOf(c Concert) (db.ConcertRow, error) {
 	if err != nil {
 		return db.ConcertRow{}, err
 	}
+	var onSale time.Time
+	if c.Sales != nil {
+		onSale = c.Sales.PublicStart
+	}
 	return db.ConcertRow{
+		OnSaleAt: onSale,
 		DedupKey: c.DedupKey, Data: body, EventDate: c.Date,
 		Status: c.Status, AsOf: c.AsOf, TMEventIDs: c.EventIDs, TMLineup: c.Lineup,
 		EventKey:  EventKey(c.LocalDay(), c.Venue, c.City),

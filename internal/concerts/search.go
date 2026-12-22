@@ -679,11 +679,15 @@ func stampAsOf(evs []ticketmaster.Event, at time.Time) {
 
 // applyListing copies what a Ticketmaster listing says about the show itself
 // onto a concert built from it: its status (and the right to vote on it when
-// listings merge), when it was asked, and its event ID (CF-B43).
+// listings merge), when it was asked, and its event ID (CF-B43), and when its
+// tickets go on sale (CF-B44).
 func applyListing(c *Concert, e ticketmaster.Event) {
 	c.Status = e.Status
 	c.voted = e.StatusRead()
 	c.AsOf = e.AsOf
+	if c.voted {
+		c.Sales = listingSales(e)
+	}
 	if e.ID != "" {
 		c.EventIDs = []string{e.ID}
 	}

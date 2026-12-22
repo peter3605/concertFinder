@@ -113,3 +113,13 @@ Checks on the TestFlight build:
 - [ ] Create a new account: the picks step shows one alerts switch, off. With it on, Continue asks how to tell you, then the feed opens.
 - [ ] The bell on a concert card and the one in Settings agree for the same artist, both ways (CF-B42d).
 - [ ] The night after: no burst of alerts for shows that were already listed. The next newly added show gives one email.
+
+## CF-B44 (on-sale times, after piece 3)
+
+- [ ] After a nightly scan, compare three real events on Ticketmaster with their cards on the site: one with a normal on-sale ahead, one whose
+  on-sale is to be announced, one with presales. Good: the right next time in the venue's time zone; no line for the unannounced one; no
+  presale code anywhere.
+- [ ] Turn reminders on when you want them (they are off until then), before submitting 1.3.0, whose store text mentions them:
+  `aws ssm put-parameter --profile apps-admin --name /concertfinder/ON_SALE_REMINDER_HOURS --type String --value 24`, then redeploy. Good:
+  the server's startup log says reminders are on, 24 hours ahead.
+- [ ] Then save a show whose tickets go on sale tomorrow, with email alerts and push on. Good: one email and one push, about a day before.

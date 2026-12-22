@@ -355,6 +355,7 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   (the two errors look alike). A canceled show (CF-B43) is noted as known only while the channel is off or
   the artist has no baseline; otherwise it is neither announced nor noted, so its return is announced. Each
   extra city (CF-B47) is its own place with its own baselines.
+- **On-sale times (CF-B44, `docs/specs/on-sale.md`) travel the same path as status.** The public start and presales are in the per-event votes (`concerts.mergeSales`), in `concerts.data.sales` and in `on_sale_at` (0038, always the body's `public_start`), under the same newest-answer guard; a fallback answer keeps both. `ShowGeneration` moves when sales a row already had change or go, not when first learned. A presale's `description` and `url` are never decoded and a name holding "code" or "password" is dropped, because that is where presale codes live. Never an input to `DedupKey` or `EventKey`.
 - **APNs routing is per device, and a notification carries its address in two
   halves.** A device token belongs to exactly one APNs environment and the
   other host answers `BadDeviceToken` — which `push.Error.IsUnregistered`

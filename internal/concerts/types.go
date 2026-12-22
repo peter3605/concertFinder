@@ -134,6 +134,9 @@ type Event struct {
 	// on its acts (CF-B43).
 	Status          string `json:"status,omitempty"`
 	RescheduledFrom string `json:"rescheduled_from,omitempty"`
+	// Sales is when tickets go on sale, merged over the acts (mergeSales); nil
+	// when nothing is known. Acts do not carry it (CF-B44).
+	Sales *Sales `json:"sales,omitempty"`
 	// CityIDs names which of the selected cities found this event ("home" or
 	// a city's id), set only on a feed asked for with cities= or city=
 	// (CF-B47b), so every other response is unchanged.
@@ -183,6 +186,9 @@ type Concert struct {
 	// RescheduledFrom is applied per request from the viewer's own save; it is
 	// never written to the shared row.
 	RescheduledFrom string `json:"rescheduled_from,omitempty"`
+	// Sales is when tickets go on sale (CF-B44). It lives in the shared row,
+	// like Status, and reaches a response on the Event.
+	Sales *Sales `json:"sales,omitempty"`
 
 	// AsOf is when Ticketmaster answered with the newest listing merged into
 	// this concert; zero for one that has none (the fallback chain). EventIDs
@@ -202,7 +208,8 @@ type Concert struct {
 	// it knows nothing) cannot outvote a canceled one.
 	voted bool
 	// votes is the newest Ticketmaster answer per event ID merged into this
-	// concert, which Status is the most alive of. Only the Merger writes it.
+	// concert, which Status is the most alive of and Sales is merged from. Only
+	// the Merger writes it.
 	votes map[string]vote
 }
 
@@ -314,9 +321,11 @@ func StatusLabel(status string) string {
 type vote struct {
 	status string
 	asOf   time.Time
+	sales  *Sales
 }
 
-// recordVote adds a Ticketmaster listing's answer and recomputes Status. Per
+// recordVote adds a Ticketmaster listing's answer and recomputes Status and
+// Sales. Per
 // event ID the newest answer stands (the more alive one on a tie, so the
 // result is the same in any order); across IDs the most alive wins. A listing
 // that is not Ticketmaster's votes on nothing. A concert that is itself the
@@ -339,28 +348,34 @@ func (c *Concert) recordVote(from Concert) {
 			ids = []string{"#" + from.DedupKey} // no ID to tell copies apart by
 		}
 		for _, id := range ids {
-			c.takeVote(id, vote{from.Status, from.AsOf})
+			c.takeVote(id, vote{from.Status, from.AsOf, from.Sales})
 		}
 	}
 	status := ""
 	first := true
+	sources := make([]saleSource, 0, len(c.votes))
 	for _, v := range c.votes {
+		sources = append(sources, saleSource{v.status, v.sales})
 		if first {
 			status, first = v.status, false
 		} else {
 			status = MoreAlive(status, v.status)
 		}
 	}
-	c.Status, c.voted = status, true
+	c.Status, c.Sales, c.voted = status, mergeSales(sources), true
 }
 
-// takeVote keeps the newest answer about one event ID, the more alive one on a tie.
+// takeVote keeps the newest answer about one event ID, the more alive one on a
+// tie, and between two of those a fixed choice of what they say about sales.
 func (c *Concert) takeVote(id string, v vote) {
 	cur, ok := c.votes[id]
 	switch {
 	case !ok, v.asOf.After(cur.asOf):
 		c.votes[id] = v
 	case v.asOf.Equal(cur.asOf):
-		c.votes[id] = vote{MoreAlive(cur.status, v.status), cur.asOf}
+		a, b := aliveness(v.status), aliveness(cur.status)
+		if a < b || (a == b && salesOrder(v.sales) < salesOrder(cur.sales)) {
+			c.votes[id] = v
+		}
 	}
 }
