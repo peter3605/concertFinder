@@ -21,8 +21,10 @@ final class StubURLProtocol: URLProtocol {
         /// Seconds to wait before answering, for a test that needs a request
         /// genuinely in flight.
         let delay: TimeInterval
+        let headers: [String: String]
 
-        init(status: Int, json: String = "", delay: TimeInterval = 0) {
+        init(status: Int, json: String = "", delay: TimeInterval = 0, headers: [String: String] = [:]) {
+            self.headers = headers
             self.status = status
             self.body = Data(json.utf8)
             self.delay = delay
@@ -31,11 +33,17 @@ final class StubURLProtocol: URLProtocol {
 
     nonisolated(unsafe) static var routes: [String: Route] = [:]
 
+    /// Answers used once, in order, ahead of `routes`, for a test whose second
+    /// request to a path must differ from its first (CF-B47: a 404, then a 200).
+    nonisolated(unsafe) static var sequences: [String: [Route]] = [:]
+
     /// Every request this stub answered, in order, with its body. A test that
     /// asserts on what was *sent* resets this first.
     struct Recorded: Sendable {
         let method: String
         let path: String
+        /// The raw query string, "" when there is none.
+        let query: String
         let body: Data?
         let authorization: String?
         /// The path as sent, percent-encoding and all, with any query.
@@ -88,10 +96,20 @@ final class StubURLProtocol: URLProtocol {
         let url = request.url ?? URL(string: "https://stub.invalid")!
         // An unrouted path answers 500 rather than hanging: a test that
         // forgot a route should fail, not time out.
-        let route = Self.routes[url.path] ?? Route(status: 500)
+        // "METHOD /path" wins over "/path", for a route that answers a GET and
+        // a POST differently (CF-B47: /me/cities).
+        // "/path?query" wins over both, for a read whose answer depends on
+        // what it asks (CF-B47: the home feed and the `cities=all` one).
+        var route = url.query.flatMap { Self.routes["\(url.path)?\($0)"] }
+            ?? Self.routes["\(request.httpMethod ?? "GET") \(url.path)"] ?? Self.routes[url.path] ?? Route(status: 500)
+        if var queued = Self.sequences[url.path], !queued.isEmpty {
+            route = queued.removeFirst()
+            Self.sequences[url.path] = queued
+        }
         Self.recorded.append(Recorded(
             method: request.httpMethod ?? "GET",
             path: url.path,
+            query: url.query ?? "",
             body: Self.bodyData(of: request),
             authorization: request.value(forHTTPHeaderField: "Authorization"),
             target: url.path(percentEncoded: true) + (url.query().map { "?\($0)" } ?? "")
@@ -100,7 +118,7 @@ final class StubURLProtocol: URLProtocol {
             url: url,
             statusCode: route.status,
             httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/json"]
+            headerFields: ["Content-Type": "application/json"].merging(route.headers) { _, new in new }
         )!
         nonisolated(unsafe) let me = self
         let answer = {

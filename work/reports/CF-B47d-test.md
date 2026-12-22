@@ -106,3 +106,35 @@ Beyond the brief:
 - (minor, by reading, not tested) A cities read already in flight when a city is added on the Location screen can answer with the old list and hide the new city from the feed until the feed next appears. Polling is not affected.
 - Round 1's other minor items still stand, and `lastStamp`/`stamp` are still there (round 2).
 Notes: The full run leaves about 90 s of the 600 s foreground limit. My tests add 44 s of the 70 s difference, nearly all in one test that waits on the real 10 s poll interval; the rest is build and UI-test variation. An injectable interval (allowed in fix round 2, not done) would win most of the polling tests' time back; do it before adding more of them. Looks were not checked on a simulator.
+
+## Round 5 (after fix round 4)
+
+Status: PASS
+Checks: scripts/ios-test.sh (full, final, with my new tests): 324 tests passed, last line "== ios checks passed". It took 477 s of the 600 s limit.
+        I did not make a separate full run before adding my tests; the implementer reports 319 passed. scripts/test.sh not run (no change outside ios/)
+
+Could the new tests fail? Checked by running, on a scratch copy outside the repo (the repo's app code was not touched), the 12 tests of round 4 and my 5 below against altered `FeedModel`s:
+- Old behaviour of both items (no cities read, no second read, no move to All, 404 in the caller's task, no session check): 10 of the 12 fail. The two that pass are right to: a Spotify tap and an offline tap are meant to behave as before.
+- Second read, the "did the reload answer" condition and `cityGone`'s session check removed: 4 of the 12 fail, among them anOfflineTapKeepsTheFeedAndTheChoice and aSignOutDuringThe404sReadsSendsNothingMore.
+- The three new `superseded()` checks removed: 3 of the 12 fail, plus my newer-tap test.
+
+Done when (round 4 items):
+- Item 1, the tapped alert: proven. Cold launch: aColdLaunchTapOpensAShowOnlyAllHolds; beside `start()`: ...BesideStartInEitherOrder, aReadDroppedByAMovedSelectionIsMadeAgain; Home and one city: aTapFromHomeOrOneCityMovesThePickerToAll; offline: anOfflineTapKeepsTheFeedAndTheChoice; no feed: aShowInNoFeedStillEndsInTheBanner; Spotify: aSpotifyTapAsksNothingAboutCities; newer tap and sign-out at each new await: the three "...EndsTheTap" tests plus my aNewerTapDuringTheSecondReadEndsTheFirst
+- Item 2, the 404 under pull-to-refresh: proven by aCancelledPullStillEndsOnAllAfterA404, aSignOutDuringThe404sReadsSendsNothingMore. They cancel the caller themselves; that SwiftUI does so on a real pull was not checked
+- By reading: `hasSpotify` is set before the session is restored, so a launching tap asks about the right account
+- No new test waits on the 10 s poll: every feed answers `refreshing: false`
+Done when (earlier items): still met. The tests listed in rounds 1 to 4 are all in the file and pass after the merge
+Merge, by reading: no conflict markers; `Event` has `sales` and `cityIds`; the onboarding notice and the picker each have their own inset; the privacy text is the current one plus the brief's sentence. The stub's new "/path?query" routes are only used by the city tests
+
+Tests added (CitiesTests.swift, a new extension at the end), all pass:
+- aNewerTapDuringTheSecondReadEndsTheFirst (the implementer's stated gap); aHeldShowOpensBeforeTheCitiesAreRead. Both seen to fail on altered code
+- aTapWhoseChosenCityIsGoneOpensTheShowFromAll (both items at once), aTapOnAnAccountWithoutCitiesReadsThePlainFeedOnce, aSignOutDuringThe404sLastReadLeavesNothing. These passed on every altered version I ran: they guard behaviour that was already right
+
+Failures of the two items: none
+Real bugs outside them: none found
+Beyond the brief (all minor, by reading):
+- If a tap's read of Home answers and the read of All then fails, the feed is left empty with an error until retried. The brief's "do not switch" rule covers only the first read failing
+- The implementer's remaining edge is real: if the tap's cities read fails and `start()`'s succeeds only after the tap's feed read, the banner still shows
+- The app's privacy sentence stops before the site's "; what your alerts have covered is kept as described below", as the brief quotes it. Worth a look when CF-B48 is updated
+- The minor items of rounds 1 and 4 still stand
+Notes: The last three full runs took 508 s (round 4), 503 s (implementer) and 477 s (this one), so 90 to 120 s is spare; nearly all of it is the older poll tests. Looks (picker and notice together) were not checked on a simulator.

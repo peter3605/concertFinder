@@ -66,3 +66,19 @@ Changed (ios/ConcertFinder/Features/Feed/FeedModel.swift only; no test touched):
 - Side effect: at launch, an account with cities now drops the plain disk entry once the cities load, so the entry filed under All can be restored instead.
 Checks: scripts/ios-test.sh (full): 262 tests passed, last line "== ios checks passed". scripts/test.sh not run (no change outside ios/).
 Tests changed or removed: none; addingTheFirstCityDuringAPollKeepsPolling and removingTheLastCityWhileOnAllDuringAPollKeepsPolling pass unchanged. Deviations: none.
+
+## Fix round 4
+
+Status: DONE
+Conflicts resolved: `Event` keeps `sales` and `cityIds`; FeedView keeps the onboarding notice and the city picker, each with its own inset (picker applied second); "What we store" keeps the current text and adds the brief's sentence.
+Changed:
+- ios/ConcertFinder/Features/Feed/FeedModel.swift: `openEvent` reads the cities first when none are known, reads again if the selection moved under its read, and moves Home or one city to All when an answered read lacks the show; `load()` is now a wrapper over private `read()`, which says whether the answer was applied; the 404 runs `cityGone` in its own task; `cityGone` checks the session after the cities read. Doc comment updated.
+- ios/ConcertFinderTests/CitiesTests.swift: 12 tests in a new extension, all on `refreshing: false` and conditions.
+- ios/ConcertFinderTests/SessionLifecycleTests.swift: the stub also matches "/path?query" routes (additive).
+Merged files read (`git diff`): App, Models, APIClient, SnapshotCache, FeedView, SettingsView, LocationView; nothing else needed changing.
+Done when (round 4): cold launch aColdLaunchTapOpensAShowOnlyAllHolds; beside start aColdLaunchTapOpensBesideStartInEitherOrder, aReadDroppedByAMovedSelectionIsMadeAgain; Home/one city aTapFromHomeOrOneCityMovesThePickerToAll; offline anOfflineTapKeepsTheFeedAndTheChoice; newer tap and sign-out aNewerTapOrSignOutDuringTheCitiesReadEndsTheTap, ...DuringTheReadOfAllEndsTheTap, aSignOutDuringTheSecondReadEndsTheTap; Spotify aSpotifyTapAsksNothingAboutCities; no feed aShowInNoFeedStillEndsInTheBanner; 404 aCancelledPullStillEndsOnAllAfterA404, aSignOutDuringThe404sReadsSendsNothingMore. The first read of a tap is covered by the existing sign-out and two-taps tests; a newer tap during the second read was not tested on its own (same `superseded()` line as the sign-out).
+Checks: scripts/ios-test.sh (full, final): 319 tests passed, last line "== ios checks passed", 503 s of the 600 s limit. scripts/test.sh not run (no change outside ios/).
+Tests changed or removed: none. The new tests were not run against the old code; that each would fail there was judged by reading.
+Deviations: none from the brief. Note: the site's sentence (privacy.tsx:76) goes on "; what your alerts have covered is kept as described below", which the brief's quote leaves out; the app has the brief's text.
+Remaining edge: if the tap's own cities read fails and `start()`'s succeeds only after the tap's read has returned, the banner still shows (needs a failed request).
+Not looked at on a simulator: the two top insets together.

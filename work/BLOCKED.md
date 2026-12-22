@@ -49,21 +49,21 @@ is a decision; the orchestrator does not reopen it.
   - If Ticketmaster times out for a whole first scan, the empty feed stands for 6 hours instead of being retried.
   - Someone with a bell and push off who turns push on after the deploy but before their next nightly scan is told about every
     listed show, as happens today.
-  Answer:
+  Answer (2026-12-22): groom the first (genre-only artists) and the fourth (a first scan that timed out); leave the other three. Peter will groom them.
 
 - **2026-12-21, CF-B44, decided, reversible: on-sale reminders are off until you set `ON_SALE_REMINDER_HOURS`.** CFI-11 says a merge with
   nothing set behaves as before, and this starts sending mail and push. The on-sale time on cards does not need it. Recommended: 24, set
   before submitting 1.3.0 (`docs/checklists/after-merge.md`, CF-B44; decision 0004).
-  Answer:
+  Answer (2026-12-22): agreed. Peter sets 24 and redeploys before submitting 1.3.0.
 
 - **2026-12-21, from CF-B44b: groom two small stories?** (1) A canceled or postponed notice can go out twice if the show moves to another
   day during the send; on-sale reminders already guard against it. (2) `db.TestScanCachedConcerts` failed once: it compares the
   database's clock with Go's over a 1 ns window, so it can turn a run red at random. Assumed: left as they are.
-  Answer:
+  Answer (2026-12-22): groom (2), the flaky `db.TestScanCachedConcerts`; leave (1). Peter will groom it.
 
 - **2026-12-21, from CF-B44c: groom a small story?** Signed in on a 320 px wide phone, the site's bottom navigation is 46 px wider than the
   screen, so the page scrolls sideways. Older than this work.
-  Answer:
+  Answer (2026-12-22): groom it. Peter will groom it.
 
 ## Blocked tasks
 
@@ -76,7 +76,8 @@ is a decision; the orchestrator does not reopen it.
   pull-to-refresh can leave an empty feed). Your answer allowed round 3 for polling only, so it stops here.
   **Asking:** allow a fourth round for those two items? Recommended yes. Until then 1.3.0 has no cities screen, and an alert for an
   extra city (added on the site) opens the same banner in the app, as it would in 1.2.0.
-  Answer:
+  Answer (2026-12-22): yes, a fourth and last fix round, for the alert that opens "missing" and the 404 during pull-to-refresh only. If it passes, update the 1.3.0 store and privacy text (CF-B48) to include extra cities in the app. If it fails, leave it blocked: 1.3.0 ships without it.
+  Resolved 2026-12-22: the fourth round passed test and review; CF-B47d is done.
 
 - **2026-12-21, CF-B46, decided, reversible:** for Spotify accounts the small and Lock Screen widgets show the venue, not the
   artist, because the Spotify logo does not fit at its minimum size; the medium one shows the artist with the logo

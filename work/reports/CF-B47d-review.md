@@ -40,3 +40,26 @@ Invariants checked: CFI-1, CFI-2, CFI-3, CFI-5, CFI-6, CFI-11, CFI-12: all hold.
 For the orchestrator:
 - Round 3 was the last one Peter allowed, and for polling only. The blocker needs his yes for one more round, or his decision to ship with it recorded as a known bug. The server already sends these alerts, so builds without cities show the same banner; holding this task back does not avoid it.
 - docs/checklists/after-merge.md, "CF-B47": the first item still says the app part is blocked and its privacy text unchanged. Correct it if this ships, and add an app check: the City menu, Other cities on Location, and one tap on an extra city's alert with the app fully closed.
+
+## Round 3 (after fix round 4)
+
+Verdict: PASS
+Summary: Both round 2 findings are fixed as the brief describes, and the merge with CF-B42c, CF-B44d and CF-B48b is clean. I found no real defect left. By reading; I ran no checks (the tester's full run: 324 tests, `== ios checks passed`).
+
+Earlier findings:
+- Blocker (`openEvent`): fixed. A held show is pushed first; the cities are read before the feed; a read dropped by a moved selection is made again; Home or one city moves to All only after a read that answered. `superseded()` follows every new await that can lead to a push, a switch or the banner. `hasSpotify` is wired before the session is restored, so a launching tap asks about the right account.
+- Should fix (404 on pull-to-refresh): fixed. `cityGone` runs in its own task, and sends nothing after a sign-out, before its first read (`citySelection == gone`) or after it (`sessionGeneration`).
+
+Merge, checked: `Event` holds `sales` and `cityIds`, both optional, so feeds stored by older builds decode. The alert bells (`linkBells`) patch whatever events are loaded, whichever city is chosen. A feed emptied by a change of city holds no acts, so `EventStores.labelled` takes nothing from it. The notice and the picker have separate insets.
+
+Findings (none needs action in this task):
+- [Note] FeedModel.swift `openEvent`: if the read of Home answers and the read of All then fails, the feed is left empty with an error and "Try again", and the picker on All. Needs the network to drop between two reads.
+- [Note] FeedModel.swift `openEvent`: if the tap's cities read fails and `start()`'s succeeds only after the tap's feed read, the banner still shows. Needs a failed request; tapping the alert again or opening All finds the show.
+- [Note] All is tried before Saved, as the brief orders, so tapping the widget for a saved show outside the chosen city also moves the picker to All. The show opens; only the picker's place is lost.
+- [Note] SettingsView.swift, "What we store": the cities sentence follows the "Also the shows you save..." sentence, not directly "...push notifications." as the brief says. It reads well there; the implementer did not list it as a deviation.
+- [Note] The round 2 notes (`isLoading` after a stale failure, no second check after the disk write, a cities read in flight during an add) still stand and are still minor.
+
+Invariants checked: CFI-1, CFI-2, CFI-3, CFI-5, CFI-6, CFI-7 (nothing new is sent), CFI-11, CFI-12: all hold. No existing test was changed; the stub's "/path?query" routes only add.
+For the orchestrator:
+- docs/checklists/after-merge.md:112-113 still says the app shows the home city only. Correct it with CF-B48c, and add an app check on an account without Spotify: the City menu, with the onboarding notice showing if possible; Other cities on Location; a pull-to-refresh on a city just removed on the site; a tap on an extra city's alert with the app fully closed. None of these was looked at on a simulator.
+- For CF-B48c: the app's privacy text does not say that notes of what an alert has covered outlive a removed city; the site's does (`web/src/pages/privacy.tsx:76`). Peter should see that difference when he reads the text.

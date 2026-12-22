@@ -89,7 +89,8 @@ final class AppContainer {
         saved.hasSpotify = { [weak auth] in auth?.hasSpotify ?? false }
         self.saved = saved
         self.artists = ArtistsModel(api: api)
-        self.location = LocationModel(api: api)
+        let location = LocationModel(api: api)
+        self.location = location
         self.discover = DiscoverModel(api: api)
         self.push = PushRegistrar(api: api)
         let picks = PicksModel(api: api)
@@ -130,6 +131,14 @@ final class AppContainer {
         await seedUITestSessionIfRequested()
         // One place decides what a 401 means, so no screen has to.
         await api.setInvalidationHandler(invalidationBridge)
+        // Other cities are for accounts without Spotify; asked of the account
+        // at the moment of use, since it can change on disconnect (CF-B47).
+        self.feed.hasSpotify = { [weak auth] in auth?.hasSpotify ?? true }
+        self.location.hasSpotify = { [weak auth] in auth?.hasSpotify ?? true }
+        self.location.onCitiesChanged = { [weak self] list in
+            guard let self else { return }
+            Task { await self.feed.citiesDidChange(list) }
+        }
         self.auth.onSignIn = { [weak self] _ in
             Task { await self?.push.refreshRegistrationIfAuthorized() }
         }

@@ -97,6 +97,11 @@ Checks on the TestFlight build:
 - [ ] CF-B42: a new account's picks step has one alerts switch, off, and no bells.
 - [ ] CF-B44: a show whose tickets are not on sale yet says when, in the venue's time, on its card, under Saved and on its screen. Look once
   with 24-hour time on in iOS Settings (the line keeps AM and PM) and once with VoiceOver.
+- [ ] CF-B47: on an account without Spotify, Location has "Other cities": add one. The feed then has a City menu (All, home, the city),
+  each with its own shows; look at it once while the feed's notice after onboarding is showing. No simulator screen of this was looked at.
+- [ ] CF-B47: choose that city in the app, remove it on the site, then pull to refresh in the app. Good: the menu goes to All, with shows.
+- [ ] CF-B47: tap an alert for a show in the extra city with the app fully closed, and once more with the app open on Home. Good: the show
+  opens both times, with no message that it is missing. On a Spotify account: no "Other cities" and no menu.
 - [ ] CF-B46: on a phone with 1.3.0, add the small, medium and Lock Screen widgets. Good: the next saved show, the right day
   count, and a tap opens that show. Check the medium widget in dark and tinted mode (no Spotify logo when tinted). Sign out:
   the widgets say "Sign in".
@@ -109,8 +114,8 @@ Checks on the TestFlight build:
 
 ## CF-B47 (site and server, any time after merge)
 
-- [ ] Before or at merge: read the privacy sentence on the site (up to three places). It is a draft. The app does not
-  mention several cities, because the app part (CF-B47d) is blocked: it shows the home city only, as before.
+- [ ] Before or at merge: read the privacy sentence on the site (up to three places). It is a draft. The app's
+  sentence (Settings, Privacy, "What we store") changes with 1.3.0.
 - [ ] On a test account without Spotify, add two cities on the site. Good: "All" shows shows from every city with no
   duplicates, each city alone shows its own, removing one takes its shows away. The next weekly digest covers all three.
 

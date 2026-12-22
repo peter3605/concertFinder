@@ -30,7 +30,8 @@ Production has 20 for five workers. The test pools now match production and a te
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: none; the run is finished. Next: CF-B47d, if Peter allows a fourth round.
+- Third run (2026-12-22): CF-B47d passed in fix round 4 (324 iOS tests, 477 s). CF-B47 complete. Now: CF-B48c, the 1.3.0 text for cities.
+- iOS baseline on 4e67669: 261 tests, `== ios checks passed`, 115 s. `origin/main` has nothing new. CI green.
 - CF-B48b passed after 1 fix round (1176 Go tests, 261 iOS tests).
 - CF-B44d passed first time (260 iOS tests). CF-B44 complete. Its review's test items go into CF-B48b.
 - CF-B44c passed after 1 fix round (card width at 320 px).

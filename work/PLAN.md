@@ -66,9 +66,10 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B47a | More than one city: storage, routes, nightly scans, digest, send lock, janitor | | done |
 | CF-B47b | More than one city: the feed and refresh across cities | CF-B47a | done |
 | CF-B47c | More than one city: site | CF-B47b | done |
-| CF-B47d | More than one city: iOS | CF-B47b | blocked |
+| CF-B47d | More than one city: iOS | CF-B47b | done |
 | CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | done |
 | CF-B48b | 1.3.0 store text, review notes and privacy text for whatever passed after CF-B48 | CF-B42c, CF-B44b, CF-B44d, CF-B47d | done |
+| CF-B48c | 1.3.0 store, review and privacy text: extra cities in the app (only if CF-B47d passes) | CF-B47d | todo |
 
 ## Merging in pieces
 

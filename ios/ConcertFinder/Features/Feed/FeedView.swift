@@ -47,6 +47,10 @@ struct FeedView: View {
             // Over every branch above: after onboarding the feed may still
             // be the first-run screen or empty.
             .safeAreaInset(edge: .top) { onboardingNotice }
+            // Above every state, so a city with nothing in it can be left.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if model.showsCityPicker && !model.isFirstRun { cityPicker }
+            }
             .background(Color.screenBackground)
             .navigationTitle("Concerts")
             .toolbar { toolbar }
@@ -104,6 +108,27 @@ struct FeedView: View {
             .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .padding(.horizontal, Metrics.gutter)
         }
+    }
+
+    /// "All", the home city, each extra city (CF-B47). Only for an account
+    /// that has extra cities; cards in All carry no city label.
+    private var cityPicker: some View {
+        Picker("City", selection: Binding(
+            get: { model.citySelection },
+            set: { choice in Task { await model.select(choice) } }
+        )) {
+            Text("All").tag(CitySelection.all)
+            Text(model.homeLabel).tag(CitySelection.home)
+            ForEach(model.cities) { city in
+                Text(city.label).tag(CitySelection.city(city.id))
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("feed-city-picker")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Metrics.gutter)
+        .padding(.vertical, 4)
+        .background(Color.screenBackground)
     }
 
     private var list: some View {

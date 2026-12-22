@@ -130,6 +130,9 @@ struct Event: Codable, Hashable, Identifiable, Sendable {
     /// When tickets go on sale (CF-B44), read through `SaleLine`. Absent from
     /// an older server and from feeds an older build stored.
     var sales: Sales?
+    /// Which of the cities a feed asked about found this show ("home" or a
+    /// city id). Only a feed asked with `cities` or `city` carries it (CF-B47).
+    var cityIds: [String]? = nil
 
     var id: String { eventKey }
 
@@ -211,8 +214,82 @@ struct ConcertsResponse: Codable, Sendable {
     /// every genre show before this venue-local day ("2006-01-02") and none
     /// on or after it. Omitted when nothing was cut.
     var genreHorizon: String? = nil
+    /// One entry per city the feed read, only when it was asked with `cities`
+    /// or `city` (CF-B47). Absent for every other request, so optional.
+    var cities: [FeedCity]? = nil
 
     var requiresPicks: Bool { needsPicks ?? false }
+
+    /// Mirrors `stamp` in use-concerts.ts: the top-level time plus each city's.
+    /// The app applies every poll and compares nothing on it; tests read it.
+    var stamp: String {
+        let iso = ISO8601DateFormatter()
+        let top = computedAt.map { iso.string(from: $0) } ?? ""
+        let each = (cities ?? []).map { c in
+            "\(c.id)@\(c.computedAt.map { iso.string(from: $0) } ?? "")"
+        }
+        return "\(top)|\(each.joined(separator: ","))"
+    }
+}
+
+/// One city's part of a feed read (CF-B47). `id` is "home" or a city's id.
+struct FeedCity: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    var label: String?
+    let location: UserLocation
+    var computedAt: Date?
+    let refreshing: Bool
+    let complete: Bool
+    var retryAfter: Date?
+}
+
+/// One of the extra cities beside the home one (CF-B47).
+struct City: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let label: String
+    let latitude: Double
+    let longitude: Double
+    let radiusMiles: Int
+}
+
+/// `GET /api/me/cities`. Listed even when `available` is false, so a client
+/// could show and delete them; the app shows nothing in that case.
+struct CitiesResponse: Codable, Sendable {
+    let available: Bool
+    let max: Int
+    var cities: [City]? = nil
+
+    var list: [City] { cities ?? [] }
+}
+
+/// Which city the feed shows (CF-B47). `.all` is the default and the only one
+/// that exists for an account with no extra cities, which sends nothing.
+enum CitySelection: Hashable, Sendable {
+    case all
+    case home
+    case city(String)
+
+    var queryItem: URLQueryItem {
+        switch self {
+        case .all: .init(name: "cities", value: "all")
+        case .home: .init(name: "city", value: "home")
+        case .city(let id): .init(name: "city", value: id)
+        }
+    }
+
+    /// The key a disk snapshot is filed under.
+    var cacheKey: String {
+        switch self {
+        case .all: "all"
+        case .home: "home"
+        case .city(let id): "city:\(id)"
+        }
+    }
+
+    var isSpecificCity: Bool {
+        if case .city = self { return true }
+        return false
+    }
 }
 
 struct SavedConcertsResponse: Codable, Sendable {
