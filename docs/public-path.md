@@ -571,7 +571,11 @@ the private relay, and SES as a processor.
 file in the App Group container that stays on the device and is never
 collected, and sharing sends nothing to us (the link opens a public page). Neither
 the app nor the widget uses a new required-reason API, so `PrivacyInfo.xcprivacy`
-is unchanged.
+is unchanged. Checked again for CF-B42 and CF-B44 (CF-B48b): still no change. What
+an alert has already covered (the artist, the search location and radius, shows
+already listed) and the on-sale reminder record are server records about choices and
+places declared above (Other User Content, Coarse Location), used only for app
+functionality, and the app adds no new required-reason API.
 
 ### 6.4 What changes in CF-14 to CF-21
 

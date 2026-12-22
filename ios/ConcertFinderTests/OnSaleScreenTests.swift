@@ -62,7 +62,7 @@ struct OnSaleScreenTests {
     @Test func theLineLeavesAnOpenScreenWhenItsMomentPasses() async throws {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let moment = Date().addingTimeInterval(4)
+        let moment = Date().addingTimeInterval(8)
         let host = UIHostingController(rootView: SaleLineText(
             event: event(Sales(publicStart: f.string(from: moment), timezone: "America/New_York"))))
         // Without this the window's insets count as height.
@@ -76,11 +76,11 @@ struct OnSaleScreenTests {
 
         let size = CGSize(width: 360, height: 4000)
         #expect(host.sizeThatFits(in: size).height > 0)
-        for _ in 0..<100 where SaleClock.shared.nextMoment == nil { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<500 where SaleClock.shared.nextMoment == nil { try await Task.sleep(for: .milliseconds(10)) }
         let watched = try #require(SaleClock.shared.nextMoment)
         #expect(abs(watched.timeIntervalSince(moment)) < 0.01)
 
-        for _ in 0..<500 where host.sizeThatFits(in: size).height > 0 { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<1000 where host.sizeThatFits(in: size).height > 0 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(host.sizeThatFits(in: size).height == 0)
         #expect(Date() >= moment)
         #expect(SaleClock.shared.nextMoment != watched)

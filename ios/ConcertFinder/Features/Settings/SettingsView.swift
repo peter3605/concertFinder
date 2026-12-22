@@ -410,7 +410,7 @@ struct PolicyView: View {
         case .privacy:
             [
                 ("What we store",
-                 "Your name, your email address, the location you set, the artists and genres you pick, your Spotify user ID if you sign in with Spotify, and a device token if you turned on push notifications."),
+                 "Your name, your email address, the location you set, the artists and genres you pick, your Spotify user ID if you sign in with Spotify, and a device token if you turned on push notifications. Also the shows you save, the artists you have alerts for, and a record of what we have already alerted or reminded you about."),
                 ("What we never store",
                  "If you sign in with Spotify, your listening history. Saved tracks, top artists, recently played and playlists are read to build a profile, held in memory, and discarded. Only the derived artist scores are kept, and they expire after 24 hours."),
                 ("Your Spotify connection",

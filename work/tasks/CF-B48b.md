@@ -56,3 +56,8 @@ The two named above, in `ios/ConcertFinderTests/`. None removed.
 
 ## Invariants
 CFI-6: no code, address or key in the text. Nothing is signed or uploaded.
+
+## Changes
+- Fix round 1: the four "Should fix" findings of `work/reports/CF-B48b-review.md` with its wording, and its suggested text for "Your choices"
+  in `privacy.tsx`. Where the site's and the app's privacy wording cover the same fact, they must agree. Check each replacement against the
+  code before using it. The review's note on the offer sheet at large text sizes: if making the sheet's content scroll is a one-line change, do it.

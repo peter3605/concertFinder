@@ -412,7 +412,7 @@ struct PushPrimerView: View {
                     .accessibilityHidden(true)
                 Text("Want to hear about new shows?")
                     .font(.title2.weight(.semibold))
-                Text("Tickets for the artists you listen to go on sale and sell out between one launch of an app and the next. We'll send you a notification when an artist you follow announces a show near you — and nothing else.")
+                Text("Tickets for the artists you listen to go on sale and sell out between one launch of an app and the next. We'll notify you when an artist you get alerts for adds a show near you, or a show you saved is canceled or postponed. Alerts can include a reminder before those shows go on sale.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

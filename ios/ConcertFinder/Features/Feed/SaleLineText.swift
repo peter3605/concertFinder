@@ -46,11 +46,17 @@ final class SaleClock {
         schedule()
     }
 
+    /// At most a day, so a far-off year is never handed to `Task.sleep`: an
+    /// early wake finds nothing due and sleeps again.
+    nonisolated static func sleepSeconds(until moment: Date, from now: Date) -> TimeInterval {
+        min(max(moment.timeIntervalSince(now), 0), 86_400)
+    }
+
     private func schedule() {
         sleeper?.cancel()
         sleeper = nil
         guard let next = nextMoment else { return }
-        let delay = max(next.timeIntervalSince(now()), 0)
+        let delay = Self.sleepSeconds(until: next, from: now())
         sleeper = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }

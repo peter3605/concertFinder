@@ -101,10 +101,16 @@ Checks on the TestFlight build:
   count, and a tap opens that show. Check the medium widget in dark and tinted mode (no Spotify logo when tinted). Sign out:
   the widgets say "Sign in".
 
+- [ ] CF-B48: before submitting, read the changed privacy text, which is a draft: on the site (/privacy) the bullets on places, notices and
+  artist alerts, "Your choices", and what email is used for; in the app, Settings, Privacy, "What we store". Read the store text and review
+  notes in `docs/store-copy.md` too. They mention on-sale reminders, so set `ON_SALE_REMINDER_HOURS` first (CF-B44 below).
+- [ ] CF-B48: with a very large text size in iOS Settings, look at the feed's notification offer (a half-height sheet whose text grew). Good:
+  all the words and both buttons can be reached.
+
 ## CF-B47 (site and server, any time after merge)
 
-- [ ] Before or at merge: read the privacy sentence on the site (up to three places). It is a draft. The app's privacy text is
-  unchanged, because the app part (CF-B47d) is blocked: the app shows the home city only, as before.
+- [ ] Before or at merge: read the privacy sentence on the site (up to three places). It is a draft. The app does not
+  mention several cities, because the app part (CF-B47d) is blocked: it shows the home city only, as before.
 - [ ] On a test account without Spotify, add two cities on the site. Good: "All" shows shows from every city with no
   duplicates, each city alone shows its own, removing one takes its shows away. The next weekly digest covers all three.
 

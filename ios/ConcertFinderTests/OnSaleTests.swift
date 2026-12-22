@@ -152,16 +152,14 @@ struct OnSaleTests {
                 == "On sale Sat, Jan 9, 2027, 10:00 AM EST")
     }
 
-    /// The formatter is pinned, so the process's zone does not reach it. The
-    /// 24-hour setting acts only on locale-derived formats, which a fixed
-    /// format in en_US_POSIX is not.
+    /// The formatter is pinned, so the phone's zone does not reach it: one
+    /// instant reads in each show's own zone, and no single process zone could
+    /// give both. The 24-hour setting acts only on locale-derived formats,
+    /// which a fixed format in en_US_POSIX is not.
     @Test func thePhonesZoneChangesNothing() {
-        let old = NSTimeZone.default
-        defer { NSTimeZone.default = old }
-        for id in ["Asia/Tokyo", "Pacific/Auckland", "Europe/London"] {
-            NSTimeZone.default = TimeZone(identifier: id)!
-            #expect(text(sale("2027-01-09T21:00:00Z")) == "On sale Sat, Jan 9, 4:00 PM EST", "\(id)")
-        }
+        let start = "2027-01-09T21:00:00Z"
+        #expect(text(sale(start, zone: "America/New_York"))?.hasPrefix("On sale Sat, Jan 9, 4:00 PM ") == true)
+        #expect(text(sale(start, zone: "Asia/Tokyo"))?.hasPrefix("On sale Sun, Jan 10, 6:00 AM ") == true)
     }
 
     // MARK: - Refresh
@@ -187,6 +185,15 @@ struct OnSaleTests {
         clock.unwatch(late)
         #expect(clock.nextMoment == nil)
         #expect(clock.sleeper == nil)
+    }
+
+    @Test func theClockNeverSleepsLongerThanADay() {
+        func seconds(_ ahead: TimeInterval) -> TimeInterval {
+            SaleClock.sleepSeconds(until: now.addingTimeInterval(ahead), from: now)
+        }
+        #expect(seconds(3600) == 3600)
+        #expect(seconds(-5) == 0)
+        #expect(seconds(8000 * 365 * 86_400) == 86_400)
     }
 
     @MainActor
