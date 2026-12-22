@@ -43,8 +43,8 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | CF-B42a | Alerts for picks: server, and what counts as already known | | blocked |
-| CF-B42b | Alerts for picks: site | CF-B42a | todo |
-| CF-B42c | Alerts for picks: app | CF-B42a | todo |
+| CF-B42b | Alerts for picks: site | CF-B42a | blocked |
+| CF-B42c | Alerts for picks: app | CF-B42a | blocked |
 | CF-B43a | Show status and notices: server and email | | done |
 | CF-B43b | Show status: site, and server cleanup | CF-B43a | done |
 | CF-B43c | Show status: app | CF-B43a | done |
@@ -63,7 +63,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B47b | More than one city: the feed and refresh across cities | CF-B47a | done |
 | CF-B47c | More than one city: site | CF-B47b | done |
 | CF-B47d | More than one city: iOS | CF-B47b | blocked |
-| CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | todo |
+| CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | done |
 
 ## Merging in pieces
 

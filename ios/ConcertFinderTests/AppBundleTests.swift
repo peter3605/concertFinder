@@ -126,4 +126,32 @@ struct AppBundleTests {
         )
         #expect(url.absoluteString == "itms-apps://apps.apple.com/app/id6838972709")
     }
+
+    /// The widget is embedded (CF-B46) and App Store validation rejects an
+    /// extension whose CFBundleShortVersionString or CFBundleVersion differs
+    /// from its host app's. project.yml keeps one pair of settings for both
+    /// targets (CF-B48 moved it to 1.3.0); this reads what actually landed in
+    /// the two built Info.plists, so a target-level override on either side,
+    /// or a widget Info.plist that stops reading $(MARKETING_VERSION), fails
+    /// here rather than at upload.
+    @Test func appAndWidgetCarryTheSameVersionAndBuild() throws {
+        let app = try infoPlist()
+        let plugins = try #require(Bundle.main.builtInPlugInsURL, "the app bundle has no PlugIns directory")
+        let widgetURL = plugins.appendingPathComponent("ConcertFinderWidget.appex/Info.plist")
+        let data = try #require(
+            try? Data(contentsOf: widgetURL),
+            "ConcertFinderWidget.appex is not embedded in the app bundle"
+        )
+        let widget = try #require(
+            try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        )
+
+        let appVersion = try #require(app["CFBundleShortVersionString"] as? String)
+        let appBuild = try #require(app["CFBundleVersion"] as? String)
+        // Resolved, not a literal build-setting reference.
+        #expect(!appVersion.isEmpty && !appVersion.contains("$("))
+        #expect(!appBuild.isEmpty && !appBuild.contains("$("))
+        #expect(widget["CFBundleShortVersionString"] as? String == appVersion)
+        #expect(widget["CFBundleVersion"] as? String == appBuild)
+    }
 }

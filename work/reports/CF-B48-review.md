@@ -1,0 +1,16 @@
+# CF-B48 review report
+
+Verdict: PASS
+Summary: A release-prep change. MARKETING_VERSION goes to 1.3.0 in the one shared setting, the build number stays 4, the store copy now covers status labels, sharing and widgets, and a dated line under public-path §6.3 records why the privacy answers are unchanged. The tester added a test that the app and the embedded widget carry the same version and build, which is a check worth having. The orchestrator's two copy fixes are accurate and within limits. Nothing is signed, archived or uploaded.
+
+Findings:
+- [Note] docs/store-copy.md (whats_new): the orchestrator's wording ("...canceled, postponed or moved, and you can get a notification when one is canceled or postponed") matches the code. The sweep sends only for status IN ('canceled','postponed') (internal/db/show_status.go:228-237), and "can get" fits the opt-in (push_opt_in, or instant_notify_opt_in with an address). It departs from the text the brief dictated. That is deliberate and correct, because the brief's own list says "canceled or postponed".
+- [Note] docs/store-copy.md (review_notes, LOCATION AND NOTIFICATIONS): "...alerts about artists you subscribe to and shows you saved" is now true, where before it was false. It is a little broad: it could be read as reminders for every saved show. "...and changes to shows you saved" (8 more characters) would be exact. Optional.
+- [Note] docs/store-copy.md: lengths I counted after the orchestrator's edits are name 25/30, subtitle 28/30, keywords 89/100, promotional_text 160/170, description 1684/4000, privacy_policy_url 33/255, review_notes 3956/4000 and whats_new 327/4000. Both reports give the older figures (3936 and 298). Review notes now have 44 characters left, so the next release that adds a section must trim one first. Non-ASCII characters appear only in prose outside the fenced blocks.
+- [Note] ios/ConcertFinderTests/AppBundleTests.swift: the new test reads the built Info.plists rather than pinning 1.3.0, so future releases need not edit it. The comment in manifestDeclaresTheUserDefaultsCategory still says "no app group and no extension", which has been stale since CF-B46. The tester left it alone. Worth a one-line fix in a later iOS task.
+- [Note] Privacy: the evidence holds. The widget uses only Data(contentsOf:)/write and FileManager.containerURL, with nm showing no required-reason symbols. UserDefaults appears only in the app (CA92.1, already declared). Share builds a URL and sends nothing. §6.3's dated line says exactly that.
+- [Note] docs/checklists/after-merge.md already has the "iOS 1.3.0" section (CF-B43/45/46/47 lines). It correctly says CF-B47d is not in 1.3.0.
+
+Scope: all four done-when items are met. Nothing under out of scope was touched. The copy never mentions picked-artist alerts, on-sale reminders or more than one city (promotional text and the "Never miss an announcement" paragraph are unchanged and describe subscribed artists, which shipped earlier). The PLAN.md status edits are the orchestrator's own bookkeeping.
+Invariants checked: the brief's "nothing signed, archived or uploaded" holds. CFI-3, CFI-10 and CFI-11 are not touched (no API, migration or setting change). CFI-1 and CFI-2 hold: the copy and the share link carry no Spotify-derived data. All hold.
+For the orchestrator: none.

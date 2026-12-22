@@ -78,6 +78,9 @@ Every show is on one list, grouped by month. A festival or a multi-act bill appe
 Never miss an announcement
 Subscribe to an artist to get a notification when they add a show near you. Save the shows you are thinking about so they are in one place when you are ready to decide. Opt in to a weekly email that rounds up what is new.
 
+Widgets and sharing
+Add a widget to your Home Screen or Lock Screen to see your next saved show at a glance. Tap Share on a show, or touch and hold its card, to send a link that anyone can open, whether or not they have the app.
+
 Sign in your way
 Sign in with Apple or with your email address. No password to remember.
 
@@ -143,11 +146,14 @@ The "Continue with Spotify" button is in a secondary section labelled "For accou
 THIRD-PARTY TOKENS (GUIDELINE 5.1.1(v))
 For the few invited Spotify users, the Spotify refresh token is held on our server, not on the device, because the server builds their concert feed in the background. It is encrypted at rest (AES-256-GCM) and never sent to the app. Users can revoke it in the app at any time: Settings > Disconnect Spotify (shown only to Spotify users, so not on the review account) deletes the stored credential and the profile built from it, and Settings > Delete account removes the whole account, including any Spotify or Apple connection, immediately. Deleting an account also revokes its Sign in with Apple token with Apple.
 
+WIDGETS, SHARING AND STATUS LABELS
+The Home Screen and Lock Screen widgets show the next saved show, so save a show first (bookmark on a concert card), then add the widget. Share, on a show's screen or by touching and holding a card, gives a concertfinder.app/shows/ link that opens in a browser without signing in. A saved show shows a Canceled, Postponed or Rescheduled label only when Ticketmaster reports that change, so you may not see one during review.
+
 ACCOUNT DELETION
 Settings > Delete account is real and permanent. If you delete the review account, it cannot be used again, because a new account needs an invite code; please contact us and we will restore it.
 
 LOCATION AND NOTIFICATIONS
-Location is used only to search for concerts near you, and you can type a city instead of granting access. Push notifications are optional and are used only for alerts about artists you subscribe to.
+Location is used only to search for concerts near you, and you can type a city instead of granting access. Push notifications are optional and are used only for alerts about artists you subscribe to and changes to shows you saved.
 
 Concert listings come from Ticketmaster and cover the United States.
 ```
@@ -160,5 +166,5 @@ can count it, but it cannot tell whether it still describes the last one.
 
 <!-- field: whats_new limit: 4000 -->
 ```
-No invite code? You can now ask for one in the app. On Create an account, tap "No code? Ask for an invite" and enter your email address. We read every request and let people in a few at a time, as room allows.
+Shows you saved now tell you when they're canceled, postponed or moved, and you can get a notification when one is canceled or postponed. Share any show with a link anyone can open: tap Share on the show, or touch and hold its card. And there are new widgets for your Home Screen and Lock Screen that show your next saved show.
 ```

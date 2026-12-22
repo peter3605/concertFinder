@@ -70,17 +70,32 @@ In this order. If 1.1.0 is still in review, wait for it first.
 
 ## iOS 1.3.0
 
+Release steps, in this order (CF-B48). The server must be deployed first: 1.3.0 reads fields the server adds.
+1. Merge through piece 3 (the end of the branch: the version and the widget are in it), and check the deploy (the share
+   page and status labels on the site).
+2. CF-B46: register the App Group `group.com.concertfinder.ph` on both App IDs and the
+  widget's App ID `com.concertfinder.ph.widget` (developer portal), then run `scripts/release/verify-entitlements.sh`.
+3. `scripts/release/archive.sh` (it raises the build number), then `scripts/release/verify-entitlements.sh --app` on the export:
+   the App Group on the app and on `PlugIns/ConcertFinderWidget.appex`.
+4. Screenshots: none have to change (the main screens look the same). Optional: add one of the widget. `ScreenshotUITests` captures
+   the rest if you retake them.
+5. App Store Connect: paste What's New, the description and the review notes from `docs/store-copy.md`. App Privacy answers are
+   unchanged (`docs/public-path.md` §6.3, dated line).
+6. Upload, install from TestFlight and run the checks below, then submit.
+
+Checks on the TestFlight build:
 - [ ] CF-B43: with 1.3.0 on a phone and push on, the next time a show you saved is canceled or postponed: one push, and
   tapping it opens that show with its label. Try one tap with the app
   fully closed too: it should open the show, not just the feed.
 - [ ] CF-B45: in 1.3.0, long-press a show card: Share appears and gives a concertfinder.app/shows/ link. A tap still opens
   the show, and the bookmark and bell still toggle (the UI tests that cover them need a session and skip in the loop).
-- [ ] CF-B46: before the next signed archive, register the App Group `group.com.concertfinder.ph` on both App IDs and the
-  widget's App ID `com.concertfinder.ph.widget` (developer portal), then run `scripts/release/verify-entitlements.sh`.
 - [ ] CF-B46: on a phone with 1.3.0, add the small, medium and Lock Screen widgets. Good: the next saved show, the right day
   count, and a tap opens that show. Check the medium widget in dark and tinted mode (no Spotify logo when tinted). Sign out:
   the widgets say "Sign in".
-- [ ] CF-B47 (before or at merge): read the privacy sentence on the site and in the app (up to three places). It is a draft.
-- [ ] CF-B47: on a test account without Spotify, add two cities on the site. Good: "All" shows shows from every city with no
+
+## CF-B47 (site and server, any time after merge)
+
+- [ ] Before or at merge: read the privacy sentence on the site (up to three places). It is a draft. The app's privacy text is
+  unchanged, because the app part (CF-B47d) is blocked: the app shows the home city only, as before.
+- [ ] On a test account without Spotify, add two cities on the site. Good: "All" shows shows from every city with no
   duplicates, each city alone shows its own, removing one takes its shows away. The next weekly digest covers all three.
-- [ ] CF-B47: the app part (CF-B47d) is blocked and not in 1.3.0: the app shows the home city only, as before, for every account.

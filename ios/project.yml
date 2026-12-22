@@ -37,7 +37,7 @@ settings:
     # One pair of version settings for the app and its widget, so the two can
     # never differ (CF-B46). scripts/release/archive.sh rewrites the build.
     CURRENT_PROJECT_VERSION: 4
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.3.0"
 
 targets:
   ConcertFinder:
