@@ -76,16 +76,18 @@ func TestTwoOnSaleSendsAtOnceSendOneMessage(t *testing.T) {
 	u := e.user(userOpts{instant: true})
 	e.save(u, e.listing(saleShow{artist: "Racer", onSaleIn: time.Hour}), time.Hour)
 	_, q := e.workers()
+	ctx, inTime := e.sendsAtOnce()
 	var wg sync.WaitGroup
 	errs := make([]error, 4)
 	for i := range errs {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = q.run(e.ctx, SendOnSaleReminderArgs{UserID: u, Channel: string(db.ChannelEmail)})
+			errs[i] = q.run(ctx, SendOnSaleReminderArgs{UserID: u, Channel: string(db.ChannelEmail)})
 		}()
 	}
 	wg.Wait()
+	inTime()
 	for _, err := range errs {
 		if err != nil {
 			t.Errorf("send: %v", err)

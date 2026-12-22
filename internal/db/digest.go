@@ -98,6 +98,13 @@ ON CONFLICT (user_id, dedup_key, channel) DO NOTHING
 // the key recorded. Released when the function returns, or if the process dies
 // (the connection closes). fn does its reads and writes through the pool as
 // before; it is a second connection, and must not take this lock again.
+//
+// So the pool must hold two connections for every send that can run at once:
+// this one and fn's. With fewer, every connection can be held by a send here,
+// fn waits for one that never comes free, and nothing moves until the contexts
+// end (a job's timeout; with no deadline, never). That is why
+// DefaultMaxConns is at least twice jobs.MaxWorkers, and main.go warns when
+// DB_MAX_CONNS is set below that.
 func WithSendLock(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, ch Channel, fn func(ctx context.Context) error) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {

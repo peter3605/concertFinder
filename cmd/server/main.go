@@ -42,10 +42,6 @@ import (
 	"github.com/peterho/concertfinder/internal/ticketmaster"
 )
 
-// riverMaxWorkers is MaxWorkers of the default queue. The DB_MAX_CONNS warning
-// below is derived from it, so the two cannot drift (CF-B47a review).
-const riverMaxWorkers = 5
-
 func main() {
 	// The api image is distroless — no shell, no curl, no wget — so a compose
 	// healthcheck has nothing to run except this binary. `-healthcheck` probes
@@ -301,7 +297,7 @@ func main() {
 		// and fn takes a second, so five workers all sending to one user can
 		// hold ten. Below that every connection can be a waiter's and the
 		// holder's own queries block until its job times out.
-		if need := 2 * riverMaxWorkers; cfg.DBMaxConns > 0 && cfg.DBMaxConns < need {
+		if need := 2 * jobs.MaxWorkers; cfg.DBMaxConns > 0 && cfg.DBMaxConns < need {
 			logger.Warn("DB_MAX_CONNS is too small for the send lock; waiting sends can starve the one that holds it",
 				"db_max_conns", cfg.DBMaxConns,
 				"needed", need,
@@ -713,7 +709,7 @@ func main() {
 			),
 		}
 		riverClient, err = river.NewClient[pgx.Tx](riverDriver, &river.Config{
-			Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: riverMaxWorkers}},
+			Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: jobs.MaxWorkers}},
 			Workers:      workers,
 			PeriodicJobs: periodic,
 		})

@@ -38,7 +38,10 @@ import (
 // db.Migrate.
 func Isolated(t testing.TB, migrationsDir string) *pgxpool.Pool {
 	t.Helper()
-	pool := Empty(t, 0)
+	// The size production uses, not pgx's max(4, CPUs): db.WithSendLock needs
+	// two connections per concurrent send, so a test that runs several at once
+	// hangs on a machine with few CPUs (CF-B44b).
+	pool := Empty(t, db.DefaultMaxConns)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 

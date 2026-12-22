@@ -6,6 +6,11 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
+// MaxWorkers is MaxWorkers of River's default queue. It is here so that the
+// DB_MAX_CONNS warning in main.go and the send lock's pool test read the same
+// number: each send holds two pooled connections (db.WithSendLock).
+const MaxWorkers = 5
+
 // RefreshAffinityArgs recomputes one user's affinity profile out-of-band.
 type RefreshAffinityArgs struct {
 	UserID uuid.UUID `json:"user_id"`

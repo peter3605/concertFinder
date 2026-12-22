@@ -124,21 +124,23 @@ func TestDigestAndInstantNotifyRacingOnOneKeySendItOnce(t *testing.T) {
 	iw := &SendInstantNotifyWorker{Pool: e.pool, Sender: mail, UnsubscribeBase: "https://example.test",
 		UnsubscribeToken: func(uuid.UUID) string { return "tok" }}
 
+	ctx, inTime := e.sendsAtOnce()
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		if err := dw.Work(e.ctx, &river.Job[SendDigestArgs]{JobRow: &rivertype.JobRow{}, Args: SendDigestArgs{UserID: u}}); err != nil {
+		if err := dw.Work(ctx, &river.Job[SendDigestArgs]{JobRow: &rivertype.JobRow{}, Args: SendDigestArgs{UserID: u}}); err != nil {
 			t.Error(err)
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		if err := iw.Work(e.ctx, &river.Job[SendInstantNotifyArgs]{JobRow: &rivertype.JobRow{}, Args: SendInstantNotifyArgs{UserID: u, DedupKeys: []string{c.DedupKey}}}); err != nil {
+		if err := iw.Work(ctx, &river.Job[SendInstantNotifyArgs]{JobRow: &rivertype.JobRow{}, Args: SendInstantNotifyArgs{UserID: u, DedupKeys: []string{c.DedupKey}}}); err != nil {
 			t.Error(err)
 		}
 	}()
 	wg.Wait()
+	inTime()
 	// Either job may win; the loser must find the key recorded and send
 	// nothing.
 	if len(mail.msgs) != 1 || !strings.Contains(mail.msgs[0].Text, "Racing Act") {

@@ -217,18 +217,20 @@ func TestTwoInstantNotifyJobsForOneKeySendItOnce(t *testing.T) {
 	w := &SendInstantNotifyWorker{Pool: e.pool, Sender: mail, UnsubscribeBase: "https://example.test",
 		UnsubscribeToken: func(uuid.UUID) string { return "tok" }}
 
+	ctx, inTime := e.sendsAtOnce()
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			args := SendInstantNotifyArgs{UserID: u, DedupKeys: []string{c.DedupKey}}
-			if err := w.Work(e.ctx, &river.Job[SendInstantNotifyArgs]{JobRow: &rivertype.JobRow{}, Args: args}); err != nil {
+			if err := w.Work(ctx, &river.Job[SendInstantNotifyArgs]{JobRow: &rivertype.JobRow{}, Args: args}); err != nil {
 				t.Error(err)
 			}
 		}()
 	}
 	wg.Wait()
+	inTime()
 	if len(mail.msgs) != 1 {
 		t.Errorf("%d emails for one key, want 1", len(mail.msgs))
 	}
@@ -252,18 +254,20 @@ func TestTwoPushJobsForOneKeySendItOnce(t *testing.T) {
 	})}
 	w := &SendPushWorker{Pool: e.pool, APNs: client}
 
+	ctx, inTime := e.sendsAtOnce()
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			args := SendPushArgs{UserID: u, DedupKeys: []string{c.DedupKey}}
-			if err := w.Work(e.ctx, &river.Job[SendPushArgs]{JobRow: &rivertype.JobRow{}, Args: args}); err != nil {
+			if err := w.Work(ctx, &river.Job[SendPushArgs]{JobRow: &rivertype.JobRow{}, Args: args}); err != nil {
 				t.Error(err)
 			}
 		}()
 	}
 	wg.Wait()
+	inTime()
 	if calls.Load() != 1 {
 		t.Errorf("%d pushes for one key, want 1", calls.Load())
 	}
