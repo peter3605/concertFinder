@@ -1,0 +1,93 @@
+# Plan: milestone post-launch
+
+What ConcertFinder needs now that it is on the App Store: a way in for people who find it, and the
+features worth adding next. One run. Planned 2026-12-15, updated 2026-12-21 for iOS 1.1.0. The story
+text (done-when, notes and traps) is in `work/stories.md`, a snapshot of the board; the board wins
+if they differ.
+
+**Decisions already made; do not reopen them:**
+
+- **The invite gate stays on.** CF-B38 gives strangers a way to ask for a code; Peter approves each
+  request by hand. Opening the gate waits for measured Ticketmaster headroom
+  (`docs/admission-policy.md`).
+- **Spotify stays at five accounts.** The app's public path is artist and genre picks, and every new
+  feature must be complete for an account that has never seen Spotify.
+- **Songkick goes** (CF-B40), unless its developer page shows keys being issued again.
+- **Two iOS releases.** 1.1.0, already on `main`, ships the sign-in fixes and invite links. 1.2.0 is
+  Phase A and ships the in-app invite request. 1.3.0 is everything after it.
+- **No cap is raised and no dependency is added.** Swift, Go and npm alike.
+- **Not in this milestone:** Android, new ticket sources, in-app payment, analytics, changes to
+  affinity scoring, a Spotify Business-tier application.
+
+**Done when:**
+
+- Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
+- Every commit is on `loop/post-launch`, pushed, with CI green on the draft PR.
+- `docs/checklists/after-merge.md` lists everything only Peter can do or check, by story.
+- Each finished story is In Review on Launch Control (or its update is in `work/BOARD.md`).
+
+Status is one of `todo`, `in progress`, `done`, `blocked`.
+
+## Phase A: let people in, and ship 1.2.0
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| CF-B38a | Invite requests: server and site | | done |
+| CF-B38b | Ask for an invite in the app | CF-B38a | done |
+| CF-B39 | Link the website to the App Store and stop describing it as Spotify-only | | done |
+| CF-B40 | Remove Songkick as a concert source | | done |
+| CF-B41 | Prepare the iOS 1.2.0 release | CF-B38b | done |
+
+## Phase B: features for 1.3.0
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| CF-B42a | Alerts for picks: server, and what counts as already known | | in progress |
+| CF-B42b | Alerts for picks: site | CF-B42a | todo |
+| CF-B42c | Alerts for picks: app | CF-B42a | todo |
+| CF-B43 | Show when a concert is canceled, postponed or rescheduled | | todo |
+| CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43 | todo |
+| CF-B45 | Share a show | CF-B38b, CF-B43 | todo |
+
+## Phase C: the larger ones, and the release
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| CF-B46 | Add an iOS widget for the next saved show | CF-B43 | todo |
+| CF-B47 | Let an account follow more than one city | | todo |
+| CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | todo |
+
+## Merging in pieces
+
+`main` deploys on every merge, so Peter merges the branch in three pieces, in order:
+
+1. **Through CF-B41.** Deploy, then archive and submit 1.2.0 from `main`.
+2. **Through CF-B45.** Server and site go live; the app's half waits for 1.3.0.
+3. **The rest.** Deploy, then archive and submit 1.3.0 from `main`.
+
+So each piece must stand on its own: after Phase A no commit may assume a later one, and no server
+change may need an app build that isn't out yet (CFI-3). Record in `STATE.md` the commit each piece
+ends at. Phase B and C commits leave `ios/project.yml` at 1.2.0; only CF-B48 changes it.
+
+## Notes
+
+- **Order.** Table order, within dependencies. Specs before briefs. One task at a time.
+- **Splitting.** Expect CF-B38, B42, B43, B44, B45 and B47 to become a server-and-site part and an
+  iOS part. Write CF-B47's spec first and let it decide the parts.
+- **CF-B43 and CF-B44 share the hard part:** a notice about a show someone already heard of. Design
+  the sent-ledger key for both in one decision before building either.
+- **CF-B42 comes before CF-B44** because the on-sale reminder uses whatever "gets alerts for this
+  artist" means once B42 is done.
+- **Third-party fields.** Read Ticketmaster's Discovery API documentation with WebFetch before
+  writing a spec that relies on `dates.status` or `sales`, and quote the paths in the spec. There is
+  no API key in this worktree, so no live call can confirm them: put "check one real event of each
+  kind" in `after-merge.md`.
+- **Migrations** start at 0031. Each runs on the live database while the previous release is still
+  serving, so a column is added in one task and relied on only where its absence is handled.
+- **What people are told.** CF-B38 stores addresses of people without accounts, and CF-B47 more
+  places per person: the privacy pages on both clients change with them. The text is a draft until
+  Peter has read it; list it under "Before or at merge".
+- **Copy.** The site, the app and the emails use the same words for the same thing. "Alerts" for the
+  bell, "picks" for chosen artists and genres, "saved" for bookmarked shows.
+- **If CF-B47 can't be done well** within its fix rounds, block it and finish CF-B48 without it. It
+  is the one story here that the release does not need.

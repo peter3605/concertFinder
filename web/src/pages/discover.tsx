@@ -67,8 +67,8 @@ export default function DiscoverSection() {
       <div>
         <h2 className="text-lg font-semibold">Popular shows near {DEFAULT_PLACE}</h2>
         <p className="text-sm text-muted-foreground">
-          A sample of what&rsquo;s on sale — not picked for you. Log in and the list is built from
-          the artists you actually listen to, in your own city.
+          A sample of what&rsquo;s on sale, not picked for you. Create an account, pick artists and
+          genres, and see shows in your own city.
         </p>
       </div>
       <div className="grid gap-3">

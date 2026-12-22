@@ -1,0 +1,41 @@
+# State
+
+The orchestrator keeps this file current and rewrites it after every task. After a compaction or a
+restart, this file and `PLAN.md` are the source of truth, not the conversation.
+
+## Summary
+
+Run started 2026-12-21, stopped once at the build governor's limit, resumed the same day. In progress.
+
+## Now
+
+- Milestone: post-launch
+- Branch: `loop/post-launch`, from `main` at 9b6cebd
+- Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
+- Current task: CF-B42a, spec and brief to write
+- Fix round: 0
+
+## Merge pieces
+
+- Piece 1 ends at the commit `CF-B41: prepare the iOS 1.2.0 release`.
+
+## Done this run
+
+- CF-B38a: passed after 2 fix rounds (843 Go tests). In round 2 the implementer's hand-back message said
+  it had run the full suite; its report file says it had not. The tester's full run covers that
+  tree. Trust report files and the tester's run, not hand-back messages.
+- CF-B38b: passed after 1 fix round (the 429 message). CF-B38 complete.
+- CF-B39: passed first time.
+- CF-B40: passed after 1 fix round (two lines of text and a test name).
+- CF-B41: passed first time, after one BLOCKED answer (tokens in the build tree).
+
+## Decisions and plan changes
+
+- `origin/main` checked 2026-12-21: nothing the loop's branch lacks.
+- CF-B38 split into CF-B38a (server and site) and CF-B38b (iOS). Spec: `docs/specs/invite-requests.md`.
+- iOS baseline before the first app task: `== ios checks passed` (104 tests).
+- Slow checks: the two full scripts run side by side where a task needs both (`docs/conventions.md`, Tests).
+- CF-B40 goes ahead: songkick.com said on 2026-12-21 that it cannot process new API key applications.
+- One agent at a time, `Explore` included: a second one beside the tester is what met the governor's limit.
+- To fold into CF-B42a (server): the two comment-only "Should fix" items in `work/reports/CF-B40-review.md`.
+- `scripts/ios-test.sh` wrote two of the shell's tokens into the git-ignored `ios/build` (found by `check-release-ready.sh`, CF-B41). Nothing reached git or `.loop`. Folder deleted; the script now scrubs its environment.

@@ -128,6 +128,20 @@ func TestUnknownSourceSortsLast(t *testing.T) {
 	}
 }
 
+// Songkick is retired (CF-B40) but its links are still stored: they sort after
+// Ticketmaster and before a source the table has never heard of.
+func TestRetiredSongkickLinksStillSortBetweenTicketmasterAndUnknown(t *testing.T) {
+	links := []TicketLink{
+		{Source: Source("never-heard-of-it"), URL: "https://unknown"},
+		{Source: SourceSongkick, URL: "https://songkick"},
+		{Source: SourceTicketmaster, URL: "https://tm"},
+	}
+	SortLinks(links)
+	if links[0].Source != SourceTicketmaster || links[1].Source != SourceSongkick || links[2].Source != Source("never-heard-of-it") {
+		t.Fatalf("want ticketmaster, songkick, unknown; got %+v", links)
+	}
+}
+
 // The bug this file's DedupKey change exists to fix, stated end to end.
 //
 // Ticketmaster sends dates.start.dateTime in UTC. A 20:00 Pacific show on the

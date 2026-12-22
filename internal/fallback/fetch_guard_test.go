@@ -178,24 +178,8 @@ func TestPerHostGapMapStaysBounded(t *testing.T) {
 	}
 }
 
-// A client built by hand (as the Songkick tests do) must still send something,
-// and one built by main.go must send what main.go decided.
-func TestSongkickUserAgent(t *testing.T) {
-	if got := NewSongkickClient("k", "").UserAgent; got != songkickUserAgent {
-		t.Errorf("empty UA = %q, want the package default", got)
-	}
-	const ua = "ConcertFinder/1.0 (+https://example.test; ops@example.test)"
-	if got := NewSongkickClient("k", ua).UserAgent; got != ua {
-		t.Errorf("UA = %q, want %q", got, ua)
-	}
-	if got := (&SongkickClient{}).ua(); got != songkickUserAgent {
-		t.Errorf("hand-built client sent %q, want the package default", got)
-	}
-}
-
-// The MusicBrainz default is the one that drifted. fallback.UserAgent and
-// songkickUserAgent both moved to the site's own domain while this one kept a
-// GitHub URL, because all three were separate string literals with nothing
+// The MusicBrainz default is the one that drifted. fallback.UserAgent moved to the site's own domain while this one kept a
+// GitHub URL, because they were separate string literals with nothing
 // holding them together.
 func TestMusicBrainzUserAgent(t *testing.T) {
 	if got := NewMusicBrainzClient("").UserAgent; got != UserAgent {
@@ -214,13 +198,10 @@ func TestMusicBrainzUserAgent(t *testing.T) {
 // artists that quietly stop resolving.
 func TestPackageUserAgentDefaultsAgree(t *testing.T) {
 	mb := NewMusicBrainzClient("").UserAgent
-	if songkickUserAgent != UserAgent {
-		t.Errorf("songkick default %q != package default %q", songkickUserAgent, UserAgent)
-	}
 	if mb != UserAgent {
 		t.Errorf("musicbrainz default %q != package default %q", mb, UserAgent)
 	}
-	for _, ua := range []string{UserAgent, songkickUserAgent, mb} {
+	for _, ua := range []string{UserAgent, mb} {
 		if strings.Contains(ua, "github.com") {
 			t.Errorf("default UA %q points at a code repository, not a contact address", ua)
 		}

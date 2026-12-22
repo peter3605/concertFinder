@@ -188,6 +188,12 @@ func main() {
 		riverClient  *river.Client[pgx.Tx]
 		signingKey   []byte
 	)
+	// Invite requests (CF-B38): the public ask, and the mail an approval on
+	// /admin sends, through the same sender as the digests and sign-in.
+	var (
+		inviteReqH  *webhttp.InviteRequestHandler
+		adminSender webhttp.InviteMailSender
+	)
 
 	// Validate already rejected a bad key, so this cannot fire — but it used
 	// to be a Warn that silently skipped wiring every auth and /me route,
@@ -259,16 +265,12 @@ func main() {
 			Pool: pool,
 			Caps: rate.Caps{
 				Ticketmaster:        cfg.RateCapTMPerUserDaily,
-				Songkick:            cfg.RateCapSongkickPerUserDaily,
 				TicketmasterAccount: cfg.RateCapTMAccountDaily,
-				SongkickAccount:     cfg.RateCapSongkickAccountDaily,
 			},
 		}
 		logger.Info("rate ledger enabled",
 			"tm_daily", cfg.RateCapTMPerUserDaily,
-			"songkick_daily", cfg.RateCapSongkickPerUserDaily,
 			"tm_account_daily", cfg.RateCapTMAccountDaily,
-			"songkick_account_daily", cfg.RateCapSongkickAccountDaily,
 			"max_artists_per_scan", spotify.MaxScoredArtists,
 		)
 		// How many users can do a full cold scan on one day before the shared
@@ -357,14 +359,13 @@ func main() {
 			}
 			// One User-Agent for every outbound client, not just the two that
 			// happened to take one. The artist-site fetcher and the Songkick
-			// client each carried their own hardcoded string naming a GitHub
+			// client (since removed, CF-B40) each carried their own hardcoded string naming a GitHub
 			// repository that does not exist — which is worse than none, since
 			// it looks like an operator can be contacted and nobody can be.
 			fallbackChain = &fallback.Chain{
 				Pool:     pool,
 				Fetcher:  fallback.NewFetcher(pool, userAgent),
 				Resolver: resolver,
-				Songkick: fallback.NewSongkickClient(cfg.SongkickAPIKey, userAgent),
 				VenueGeo: fallback.NewVenueGeocoder(geocoder).WithPool(pool),
 			}
 			budget := time.Duration(cfg.Phase2FallbackBudgetSeconds) * time.Second
@@ -374,7 +375,6 @@ func main() {
 			logger.Info("phase 2 fallbacks enabled",
 				"min_score", cfg.Phase2MinScore,
 				"url_resolver", fmt.Sprintf("%T", resolver),
-				"songkick_key_set", cfg.SongkickAPIKey != "",
 				"venue_geocoder", "nominatim",
 				"fallback_budget", budget,
 				"fallback_concurrency", cfg.Phase2FallbackConcurrency,
@@ -437,6 +437,8 @@ func main() {
 		signingKey = auth.SigningKey(cfg.SigningKey, encKey)
 		unsubscribeH = &webhttp.UnsubscribeHandler{Pool: pool, Secret: signingKey}
 		emailPrefsH = &webhttp.EmailPrefsHandler{Pool: pool}
+		adminSender = emailSender
+		inviteReqH = &webhttp.InviteRequestHandler{Pool: pool, InviteRequired: cfg.InviteRequired}
 		// Email sign-in links and address confirmation (CF-33). Same sender
 		// as the digests.
 		emailLoginH = &auth.EmailLogin{
@@ -809,7 +811,7 @@ func main() {
 		api.With(discoverLimiter.Middleware).Get("/discover", discoverH.Get)
 		api.Get("/site-info", (&webhttp.SiteInfoHandler{
 			ContactEmail:  cfg.ContactEmail,
-			EffectiveDate: "2026-11-22",
+			EffectiveDate: "2026-12-21",
 			MinIOSBuild:   cfg.MinIOSBuild,
 			// Additive field: tells both clients whether to show an invite
 			// box on the sign-in screen. Additive because /api/me/* and this
@@ -823,6 +825,9 @@ func main() {
 			// the sign-in page offers the button only when it would work.
 			AppleSignIn: appleLoginH != nil,
 		}).Get)
+		// Ask for an invite (CF-B38): public, outside /api/auth and /api/me,
+		// with its own per-IP bucket (built once, here).
+		inviteReqH.Mount(api, webhttp.NewInviteRequestLimiter())
 		// No nil guard on authDeps here any more. There used to be one, and it
 		// was the mechanism by which a bad ENCRYPTION_KEY produced a site with
 		// no authentication rather than a process that refused to start.
@@ -924,10 +929,12 @@ func main() {
 		// One limiter for the process. Minting writes a row per call, and
 		// "behind auth" is not a bound.
 		mintLimiter := auth.NewUserRateLimit(1, 10)
+		// Approving sends a mail per call: one a second, burst 10 (CF-B38).
+		approveLimiter := auth.NewUserRateLimit(1, 10)
 		api.Route("/admin", func(r chi.Router) {
 			r.Use(auth.RequireUser(pool))
 			r.Use(auth.CSRF(signingKey))
-			(&webhttp.AdminHandler{Pool: pool}).Mount(r, mintLimiter)
+			(&webhttp.AdminHandler{Pool: pool, Sender: adminSender, SiteBaseURL: cfg.SiteBaseURL}).Mount(r, mintLimiter, approveLimiter)
 		})
 	})
 

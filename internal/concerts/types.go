@@ -9,7 +9,10 @@ type Source string
 const (
 	SourceOfficial     Source = "official" // Phase 2
 	SourceTicketmaster Source = "ticketmaster"
-	SourceSongkick     Source = "songkick" // Phase 2
+	// SourceSongkick is no longer produced: Songkick stopped accepting API
+	// keys and answered 401 to every request (CF-B40). Like Bandsintown's,
+	// the constant stays for links already stored in concerts.data.
+	SourceSongkick Source = "songkick"
 	// SourceBandsintown is no longer produced: the public API returned an
 	// AWS "explicit deny" 403 on every request and the partnership request
 	// went unanswered. The constant stays because rows written before the

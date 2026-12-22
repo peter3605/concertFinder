@@ -20,6 +20,10 @@ dist
 .claude/.nudged
 .claude/launch-control.local.json
 .claude/_pre-plugin/
+.claude/settings.local.json.bak
+
+# The agent loop's test logs (scripts/test.sh, scripts/ios-test.sh).
+/.loop/
 
 # Shared apps box: the deploy lock and the ECR credential-helper config live
 # in /opt/concertfinder, which is also this checkout (docs/shared-box.md).

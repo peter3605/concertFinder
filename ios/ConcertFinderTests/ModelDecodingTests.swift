@@ -236,8 +236,18 @@ struct ModelDecodingTests {
         // until the janitor ages them out; the label is what keeps them
         // rendering as a name rather than a raw slug.
         #expect(TicketLink(source: "bandsintown", url: nil).label == "Bandsintown")
+        #expect(TicketLink(source: "songkick", url: nil).label == "Songkick")
         #expect(TicketLink(source: "ticketmaster", url: nil).label == "Ticketmaster")
         #expect(TicketLink(source: "official", url: nil).label == "Official site")
+    }
+
+    /// CF-B40 removed Songkick as a source, but stored rows still send its
+    /// links, so the JSON itself has to keep decoding, not only the label.
+    @Test func storedSongkickLinkStillDecodes() throws {
+        let json = Data(#"{"source":"songkick","url":"https://www.songkick.com/concerts/1"}"#.utf8)
+        let link = try JSONDecoder().decode(TicketLink.self, from: json)
+        #expect(link.label == "Songkick")
+        #expect(link.url?.host() == "www.songkick.com")
     }
 
     /// CF-42: rows subscribed from build 2 come back with `"name": ""`, and

@@ -44,6 +44,16 @@ type Invite = {
   spotify?: boolean;
 };
 
+// One pending invite request (CF-B38). The address is shown only here, to
+// the operator; code_minted means an earlier approval minted a code but the
+// mail did not go.
+type InviteRequestRow = {
+  id: string;
+  email: string;
+  created_at: string;
+  code_minted: boolean;
+};
+
 // Access is one of three things, and "forbidden" is a real answer rather than
 // an error: an ordinary signed-in user landing here should be told this is not
 // theirs, not shown a broken page.
@@ -78,6 +88,14 @@ export default function AdminPage() {
   // page somebody needs to get out of the browser and into a message.
   const [justMinted, setJustMinted] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // null means not loaded yet, which must not read as "no requests".
+  const [requests, setRequests] = useState<InviteRequestRow[] | null>(null);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
+  const [requestsFull, setRequestsFull] = useState(false);
+  // Per-row state: which request is being answered, and which last failed to
+  // send, so the message sits on that row.
+  const [busyRequest, setBusyRequest] = useState<string | null>(null);
+  const [sendFailed, setSendFailed] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -94,6 +112,20 @@ export default function AdminPage() {
       const body = (await r.json()) as { invites: Invite[] | null };
       setInvites(body.invites ?? []);
       setAccess('admin');
+      // The requests card is secondary: if it fails the codes still render.
+      try {
+        const q = await apiFetch('/api/admin/invite-requests');
+        if (q.ok) {
+          const qb = (await q.json()) as { requests: InviteRequestRow[] | null; full?: boolean };
+          setRequests(qb.requests ?? []);
+          setRequestsFull(qb.full === true);
+          setRequestsError(null);
+        } else {
+          setRequestsError(statusMessage(q.status));
+        }
+      } catch {
+        setRequestsError(NETWORK_ERROR_MESSAGE);
+      }
     } catch {
       setAccess('error');
       setErr(NETWORK_ERROR_MESSAGE);
@@ -165,6 +197,37 @@ export default function AdminPage() {
     }
   }
 
+  async function answerRequest(id: string, action: 'approve' | 'dismiss') {
+    setErr(null);
+    setSendFailed(null);
+    setBusyRequest(id);
+    try {
+      const r = await mutatingFetch(`/api/admin/invite-requests/${encodeURIComponent(id)}/${action}`, {
+        method: 'POST',
+      });
+      if (r.status === 502 && action === 'approve') {
+        // The request stays pending with its code; approving again retries.
+        await load();
+        setSendFailed(id);
+        return;
+      }
+      if (!r.ok) {
+        setErr(
+          statusMessage(r.status, {
+            404: 'That request no longer exists.',
+            409: 'That request is already being answered, or was answered. Reload to see where it stands.',
+          }),
+        );
+      }
+      // Reload both lists: an approval adds a code to the codes below.
+      await load();
+    } catch {
+      setErr(NETWORK_ERROR_MESSAGE);
+    } finally {
+      setBusyRequest(null);
+    }
+  }
+
   async function copy(code: string) {
     try {
       await navigator.clipboard.writeText(code);
@@ -209,6 +272,69 @@ export default function AdminPage() {
       </div>
 
       <ActionError message={err} onDismiss={() => setErr(null)} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Invite requests</CardTitle>
+          <CardDescription>
+            People who asked for an invite on the sign-up page, oldest first. Approving mints a
+            single-use code and emails it to them; dismissing sends nothing.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {requestsFull ? (
+            <p role="alert" className="mb-3 text-sm text-destructive">
+              The list is full, so new requests are being dropped until some are answered.
+            </p>
+          ) : null}
+          {requestsError ? (
+            <p role="alert" className="mb-3 text-sm text-destructive">
+              Couldn&rsquo;t load requests: {requestsError}
+            </p>
+          ) : null}
+          {requests === null ? (
+            requestsError ? null : (
+              <p className="text-sm text-muted-foreground">Loading&hellip;</p>
+            )
+          ) : requests.length === 0 ? (
+            requestsError ? null : <p className="text-sm text-muted-foreground">No requests waiting.</p>
+          ) : (
+            <ul className="divide-y">
+              {requests.map((q) => (
+                <li key={q.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="min-w-0 flex-1 break-all text-sm">{q.email}</span>
+                    <span className="whitespace-nowrap text-xs text-muted-foreground">
+                      {formatDay(q.created_at)}
+                    </span>
+                    {q.code_minted ? <Badge variant="outline">Not sent yet</Badge> : null}
+                    <Button
+                      size="sm"
+                      disabled={busyRequest === q.id}
+                      onClick={() => void answerRequest(q.id, 'approve')}
+                    >
+                      Approve
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busyRequest === q.id}
+                      onClick={() => void answerRequest(q.id, 'dismiss')}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
+                  {sendFailed === q.id ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      The email didn&rsquo;t send. The request is still pending; try again.
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

@@ -22,7 +22,7 @@ const nominatimMinRequestGap = 1100 * time.Millisecond
 
 // VenueGeocoder turns a venue's city/state/country strings into lat/lng via
 // Nominatim, with a two-tier cache: in-memory (hot) over Postgres (warm).
-// Fallback sources (JSON-LD, Songkick occasionally) sometimes omit geo
+// Fallback sources (JSON-LD) sometimes omit geo
 // coordinates but almost always include city/state.
 //
 // Threadsafe. Nominatim's 1 req/sec/IP limit is enforced by a shared rate

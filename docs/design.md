@@ -99,7 +99,7 @@ The Go backend follows a standard layered structure with feature-oriented intern
   /spotify        Spotify client and types
   /affinity       affinity scoring over Spotify signals
   /ticketmaster   Ticketmaster client, types
-  /fallback       Phase 2 chain: MusicBrainz, JSON-LD, Songkick, geocoding turnstiles
+  /fallback       Phase 2 chain: MusicBrainz, JSON-LD, geocoding turnstiles
   /concerts       aggregation, dedup, event grouping, filters, search fan-out
   /geocoding      shared distance math and place normalization
   /auth           PKCE handshake, token storage, refresh middleware, rate limiting
@@ -306,7 +306,6 @@ For each artist on the curated affinity list, ConcertFinder fans out to concert 
 |---|---|---|---|
 | Ticketmaster Discovery | `GET /discovery/v2/events.json` | Ticketmaster + Live Nation network; most large tours | API key (free, instant signup) |
 | Phase 2 fallback chain | MusicBrainz → artist site JSON-LD | Long tail; whatever the artist publishes themselves | None (MusicBrainz is open) |
-| Songkick (Phase 2, unused) | `GET api.songkick.com/api/3.0/...` | Variable indie coverage | API key — never obtained; tier is skipped without `SONGKICK_API_KEY` |
 
 **Ticketmaster is the sole primary source.** The design originally paired it
 with Bandsintown so that a miss by one was covered by the other; that
@@ -373,8 +372,9 @@ trying to spend less. This is why `rate.Allow` returns a distinguishable
 
 #### 5.4.1 Tier A: Structured Fallbacks
 
-1. Check the artist's Spotify `external_urls` for an official site URL.
-2. Query Songkick API for the artist by name; if results, return them.
+None. This tier was Songkick, which stopped accepting API keys and answered
+401 to every production request from 2026-11-25; it was removed in CF-B40.
+Escalation goes straight to Tier B.
 
 #### 5.4.2 Tier B: URL Resolution and JSON-LD Extraction
 
@@ -494,7 +494,7 @@ Records sharing a dedup key are merged into a single canonical event with multip
 
 1. Artist's own official site (when surfaced via the Phase 2 fallback)
 2. Ticketmaster / Live Nation network link
-3. Songkick or other aggregator links
+3. Other aggregator links (Songkick links already stored still sort here; the source is retired)
 4. Anything unrecognized, last
 
 All discovered ticket links are presented to the user, sorted by the priority above. This serves two purposes: it gives the user choice of vendor (which can affect price and fees), and it provides graceful degradation if any one link is broken or sold out.
@@ -703,6 +703,7 @@ CREATE INDEX ON concert_cache(fetched_at);
 | `rate_ledger_account` | Phase 3 (0017) | Account-wide counter, `(source, UTC day)` with no `user_id` and no FK. The ceiling the upstream actually enforces (§8.3). |
 | `user_devices` | Phase 3 (0016) | APNs device tokens plus the environment each was minted in, which is what routes a notification to the right host. |
 | `mobile_auth_codes` | Phase 3 | One-time codes for the iOS login exchange. Never holds a working credential — the session row it points at has a NULL `token_hash` until claimed (§3.5). |
+| `invite_requests` | Phase 3 (0031) | A stranger's ask for an invite: lowercased address, `pending`/`approved`/`dismissed`, the code minted for it and the lease held while an approval sends. Public `POST /api/invite-requests` (202 for every well-formed address; nothing written with the gate off, for a known address, or at 500 pending); the operator answers on `/admin` through `GET /api/admin/invite-requests` and `POST .../{id}/approve` and `.../dismiss`. The janitor deletes it 90 days after it was made if unanswered, 30 after it was decided; deleting an account deletes requests made with the address of its confirmed `email` identity, not `users.email`. Contract: `docs/specs/invite-requests.md`. |
 | `user_location_visits` | Phase 3 (0020) | One row per `(user, day, location_key)`. A *set*, not a counter: re-entering a location already opened today costs nothing, so a commuter toggling between home and work is not locked out by lunchtime. |
 
 ### 7.2 Encryption of Refresh Tokens
@@ -822,8 +823,7 @@ In a multi-user deployment, a single heavy user must not exhaust Ticketmaster's 
   table, bucketed by UTC day.
 - Quota is taken out per scan as a reservation block on the context, not one
   DB round trip per call; unspent permits are handed back at the end.
-- Caps: `RATE_CAP_TM_PER_USER_DAILY` (700), `RATE_CAP_SONGKICK_PER_USER_DAILY`
-  (100). 0 disables the cap for that source.
+- Caps: `RATE_CAP_TM_PER_USER_DAILY` (700). 0 disables the cap.
 - On user cap exceeded: degrade gracefully (serve cached results, surface a
   "refresh limited" message), do not fail entirely.
 
@@ -860,7 +860,7 @@ the whole allowance, and the eighth user's scan gets upstream 403s that arrive l
 exactly like artists with no shows. `rate_ledger_account` is keyed
 `(source, day)` with no `user_id`, charged in `Reserve` after the per-user
 block and never for more than that block already allowed.
-`RATE_CAP_TM_ACCOUNT_DAILY` / `RATE_CAP_SONGKICK_ACCOUNT_DAILY` default to
+`RATE_CAP_TM_ACCOUNT_DAILY` defaults to
 5000; unset (0) disables the ceiling and restores the pre-0017 behaviour
 exactly. An overdraw is refunded to **both** ledgers — returning it only to the
 account would leave a user charged for calls they were never granted.
@@ -960,7 +960,7 @@ Target: feature-complete on the local machine, ready to consider hosting.
 
 **In Scope**
 
-- Small-artist fallback: Songkick + Tier B JSON-LD extraction from artist sites. Shipped with **MusicBrainz** as the default resolver rather than Brave Search (§5.4.2); Songkick is wired but inert without an API key, which was never obtained.
+- Small-artist fallback: Tier B JSON-LD extraction from artist sites, shipped with **MusicBrainz** as the default resolver rather than Brave Search (§5.4.2). A Songkick tier was planned and later removed (CF-B40).
 - Location picker UI with geocoding.
 - Filters: genre, distance, date range, weekday/weekend.
 - Background daily affinity refresh via river.
@@ -1008,6 +1008,9 @@ a two-deploy day was a day with no scan, no digest, and no janitor run — and
 nothing logged that. `jobs.DailyAt(hour, min)` computes the next real UTC
 occurrence instead, which makes restarts harmless and `RunOnStart: false`
 correct rather than dangerous.
+
+The janitor (daily) also deletes `invite_requests` rows: unanswered ones 90
+days after they were made, decided ones 30 days after the decision (CF-B38).
 
 **The digest must trail the scan** by at least `config.MinScanDigestGapHours`
 (2h). The digest emails whatever snapshot exists, so scheduling it alongside
@@ -1222,8 +1225,8 @@ The single-instance architecture is a deliberate free-tier / low-ops choice, not
 - Should a resolved homepage that has never once been fetchable decay back to
   a negative? Twelve of 91 are dead domains cached as permanent positives
   (§5.4.5).
-- Songkick was designed in as a Phase 2 tier but never activated. Either get a
-  key and measure it, or remove the tier.
+- Songkick was designed in as a Phase 2 tier and removed in CF-B40: it stopped
+  accepting new API keys. A replacement secondary source is not planned.
 - Ticketmaster is now a single point of failure for the entire primary feed.
   No second primary source has been identified; SeatGeek is the obvious
   candidate (§10.4).
@@ -1262,7 +1265,6 @@ environments.
 | `PHASE2_FALLBACK_BUDGET_SECONDS` | `120` | Scan-wide wall-clock for the whole chain; negative disables it |
 | `PHASE2_FALLBACK_CONCURRENCY` | `1` | Scans admitted to the chain at once, process-wide |
 | `BRAVE_SEARCH_API_KEY` | unset | Overrides MusicBrainz as the URL resolver when set |
-| `SONGKICK_API_KEY` | unset | Tier is skipped entirely without it |
 
 **Phase 3 — snapshots, quota, scheduling, email**
 
@@ -1271,9 +1273,7 @@ environments.
 | `SNAPSHOT_STALE_AFTER_HOURS` | `6` | Staleness threshold for the SWR read (§6.0) |
 | `CONCERT_CACHE_TTL_HOURS` | `12` | Upstream response cache; bounded on both sides (§7.3) |
 | `RATE_CAP_TM_PER_USER_DAILY` | `700` | Must exceed a cold scan (200 artists × 2 calls) plus a same-day location change (§8.3) |
-| `RATE_CAP_SONGKICK_PER_USER_DAILY` | `100` | 0 disables the cap |
 | `RATE_CAP_TM_ACCOUNT_DAILY` | `5000` | Account-wide ceiling; matches Ticketmaster's per-key limit. 0 disables it |
-| `RATE_CAP_SONGKICK_ACCOUNT_DAILY` | `5000` | As above, for Songkick |
 | `DB_MAX_CONNS` | `20` | pgx pool size. Its own default is `max(4, NumCPU)` — 4 on a t4g.small, for a pool shared with river's notifier, elector, producer, completer and five workers. Exhaustion blocks inside `Acquire` rather than erroring, so it presents as slow queries |
 | `DAILY_AFFINITY_HOUR_UTC` | `6` | Wall-clock schedule, not an interval (§10.3.1) |
 | `DAILY_SCAN_HOUR_UTC` | `7` | |
@@ -1340,7 +1340,7 @@ Configuration problems are handled in three tiers, by how bad the failure is:
 6. Clone the repository, copy `.env.example` to `.env` and fill it in, then bring up the stack (`docs/local-dev.md`).
 
 Nothing else requires an account. MusicBrainz and Nominatim are open (they
-require a descriptive `User-Agent`, not a key); Songkick and Brave Search are
+require a descriptive `User-Agent`, not a key); Brave Search is
 optional and inert when unset.
 
 ---

@@ -9,8 +9,7 @@
 // That makes PHASE2_MIN_SCORE and the budget below load-bearing for coverage
 // rather than a long tail.
 //
-// Tier A checks known structured sources (Spotify external_urls cached in
-// artist_resolutions, Songkick). Tier B resolves an official URL via
+// The chain resolves an official URL via
 // MusicBrainz (default) or Brave Search (opt-in via BRAVE_SEARCH_API_KEY),
 // fetches the homepage plus common tour pages, and extracts schema.org
 // MusicEvent entities from JSON-LD blocks.

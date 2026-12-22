@@ -168,8 +168,8 @@ third-party tokens) and [§10.2](#102-guideline-48-and-sign-in-with-apple)
   built 2026-08-31 as `DELETE /api/me/spotify-connection`.
 - ~~**The account-total quota ceiling ([§3.3](#33-upstream-quota-against-an-open-download-button)).**~~
   **Built 2026-08-30** (`d23eedf`): `rate_ledger_account`, migration 0017,
-  keyed `(source, day)` with no `user_id`, with `RATE_CAP_TM_ACCOUNT_DAILY` /
-  `RATE_CAP_SONGKICK_ACCOUNT_DAILY` defaulting to 5000. Exhaustion surfaces as
+  keyed `(source, day)` with no `user_id`, with `RATE_CAP_TM_ACCOUNT_DAILY`
+  defaulting to 5000. Exhaustion surfaces as
   a dated `retry_after` instead of upstream 403s that look exactly like artists
   with no shows. Hardened 2026-09-01 (P2-5): the account write used to fail
   *open*, so a Postgres blip during the nightly fanout granted an unlimited

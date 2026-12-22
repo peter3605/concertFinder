@@ -254,9 +254,9 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 		return err
 	}
 	// Quota accounting goes on the success line too (read before the deferred
-	// Release zeroes it). A Songkick refusal no longer makes a scan incomplete
-	// (CF-B30), so without this the only record that the fallback ran short of
-	// its per-user cap would be gone -- and "how close is TM to its cap on a
+	// Release zeroes it). A secondary-source refusal does not make a scan incomplete
+	// (CF-B30), so this line is the record of how close a source ran to its cap
+	// -- and "how close is TM to its cap on a
 	// normal night" is the number a cap change is decided on.
 	slog.Info("scan_concerts done", append([]any{
 		"user", user.ID,
@@ -1027,6 +1027,14 @@ func (w *JanitorWorker) Work(ctx context.Context, _ *river.Job[JanitorArgs]) err
 		// Email sign-in mail (CF-33). Kept two days past sending, not past
 		// expiry, because the per-address and daily limits count these rows.
 		{"email_login_tokens", func(c context.Context) (int64, error) { return db.PruneEmailLoginTokens(c, w.Pool) }},
+		// Invite requests (CF-B38) hold the address of someone with no account:
+		// 90 days if nobody answered, 30 after an answer.
+		{"invite_requests_pending", func(c context.Context) (int64, error) {
+			return db.PrunePendingInviteRequests(c, w.Pool, db.InviteRequestPendingDays)
+		}},
+		{"invite_requests_decided", func(c context.Context) (int64, error) {
+			return db.PruneDecidedInviteRequests(c, w.Pool, db.InviteRequestDecidedDays)
+		}},
 		// Tokens APNs retired as permanently dead. The 30-day delay lets a
 		// device that reinstalls re-register onto its existing row instead
 		// of racing a delete.

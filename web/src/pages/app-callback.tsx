@@ -1,4 +1,5 @@
 import { useDocumentTitle } from '@/lib/use-document-title';
+import { APP_STORE_URL } from '@/lib/app-store';
 
 // The universal link the iOS OAuth callback redirects to. When the app is
 // installed, iOS intercepts this URL before Safari ever loads it, so nobody
@@ -32,6 +33,10 @@ export default function AppCallbackPage() {
         <li>
           If you have the app installed, open it and sign in again. This link
           expires after a minute, so starting over is the fix.
+        </li>
+        <li>
+          If you don&apos;t have the app yet,{' '}
+          <a href={APP_STORE_URL}>get it from the App Store</a>.
         </li>
         <li>
           If you are on a computer, sign in from your iPhone instead — this

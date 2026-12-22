@@ -201,7 +201,7 @@ func (f *Fetcher) wait(ctx context.Context, host string) error {
 // "nothing usable here", which sends the caller to its own backoff.
 //
 // The date form is what a CDN or proxy in front of an API emits, and dropping
-// it was not a no-op: Songkick's caller fell through to a 200ms backoff on a
+// it was not a no-op: a caller fell through to a 200ms backoff on a
 // response that had asked for minutes. Clamping the result is the caller's
 // job — the two clients here cap at different values — but discarding it is
 // not, because a rate limiter answered in a spelling we chose not to read is

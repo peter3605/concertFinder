@@ -82,7 +82,7 @@ type EmailLogin struct {
 	// the five-guess limit and the per-address and daily limits are the
 	// ordinary ones, because the code is consumed by the ordinary path.
 	// Either empty means there is no bypass at all. ReviewEmail is compared
-	// after normalizeEmail, so it must be lowercase (config.Load does that).
+	// after NormalizeEmail, so it must be lowercase (config.Load does that).
 	ReviewEmail string
 	ReviewCode  string
 }
@@ -126,9 +126,9 @@ func (e *EmailLogin) now() time.Time {
 	return time.Now()
 }
 
-// normalizeEmail accepts a bare address only -- no display name, no list --
+// NormalizeEmail accepts a bare address only -- no display name, no list --
 // and lowercases it, which is the spelling user_identities.subject holds.
-func normalizeEmail(s string) (string, bool) {
+func NormalizeEmail(s string) (string, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" || len(s) > 254 {
 		return "", false
@@ -178,7 +178,7 @@ func (e *EmailLogin) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Refusing a malformed address says nothing about accounts.
-	addr, ok := normalizeEmail(req.Email)
+	addr, ok := NormalizeEmail(req.Email)
 	if !ok {
 		writeAuthError(w, http.StatusBadRequest, "enter a valid email address")
 		return
@@ -441,7 +441,7 @@ func (e *EmailLogin) handleCode(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	addr, ok := normalizeEmail(req.Email)
+	addr, ok := NormalizeEmail(req.Email)
 	code := strings.TrimSpace(req.Code)
 	if !ok || !isSixDigits(code) {
 		writeAuthError(w, http.StatusBadRequest, "invalid or expired code")
@@ -492,7 +492,7 @@ func (e *EmailLogin) handleSetAddress(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	addr, ok := normalizeEmail(req.Email)
+	addr, ok := NormalizeEmail(req.Email)
 	if !ok {
 		writeAuthError(w, http.StatusBadRequest, "enter a valid email address")
 		return
@@ -529,7 +529,7 @@ func (e *EmailLogin) handleVerifyCode(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	addr, ok := normalizeEmail(req.Email)
+	addr, ok := NormalizeEmail(req.Email)
 	code := strings.TrimSpace(req.Code)
 	if !ok || !isSixDigits(code) {
 		writeAuthError(w, http.StatusBadRequest, "invalid or expired code")

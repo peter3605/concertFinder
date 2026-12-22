@@ -144,9 +144,8 @@ const eventsPageSize = 100
 // collected.
 //
 // It exists because quota is charged per upstream request, and this package
-// deliberately knows nothing about the rate ledger -- the same split as
-// fallback.SongkickClient, which makes two requests while fallback.Chain is
-// what charges for them. The production caller passes a closure over
+// deliberately knows nothing about the rate ledger -- the same split the
+// fallback package keeps. The production caller passes a closure over
 // rate.Allow, so a refused page is recorded as a denial and surfaces as an
 // incomplete scan through the machinery that already exists.
 //

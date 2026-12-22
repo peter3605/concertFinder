@@ -584,14 +584,14 @@ func TestNormalizeEmail(t *testing.T) {
 		"  Person@Example.COM ":   "person@example.com",
 		"a.b+tag@sub.example.org": "a.b+tag@sub.example.org",
 	} {
-		if got, ok := normalizeEmail(in); !ok || got != want {
-			t.Errorf("normalizeEmail(%q) = %q, %v; want %q", in, got, ok, want)
+		if got, ok := NormalizeEmail(in); !ok || got != want {
+			t.Errorf("NormalizeEmail(%q) = %q, %v; want %q", in, got, ok, want)
 		}
 	}
 	for _, bad := range []string{"", "plain", "Name <a@example.com>", "a@b, c@d.com", "a@localhost", "@example.com",
 		strings.Repeat("a", 250) + "@example.com"} {
-		if got, ok := normalizeEmail(bad); ok {
-			t.Errorf("normalizeEmail(%q) accepted as %q", bad, got)
+		if got, ok := NormalizeEmail(bad); ok {
+			t.Errorf("NormalizeEmail(%q) accepted as %q", bad, got)
 		}
 	}
 }

@@ -45,7 +45,6 @@ type Config struct {
 	Phase2Enabled     bool
 	Phase2MinScore    float64
 	BraveSearchAPIKey string
-	SongkickAPIKey    string
 	// Phase2FallbackBudgetSeconds caps total fallback wall-clock per scan.
 	// The chain's lookups are globally serialized at 1 req/sec, so without
 	// a cap they can consume an entire ScanBudget on a cold profile and
@@ -138,13 +137,11 @@ type Config struct {
 	// shared ceiling is a dated retry_after rather than upstream 403s that
 	// arrive looking exactly like artists with no shows. Most days a user
 	// spends far less than the cap, since a warm scan is ~200.
-	RateCapTMPerUserDaily       int
-	RateCapSongkickPerUserDaily int
+	RateCapTMPerUserDaily int
 	// Account-wide daily ceilings. These are the numbers the upstream
 	// actually enforces -- Ticketmaster's 5000/day is per API key, not per
 	// user of ours -- so per-user caps alone let N users multiply past it.
-	RateCapTMAccountDaily       int
-	RateCapSongkickAccountDaily int
+	RateCapTMAccountDaily int
 
 	// InviteRequired gates SIGNUPS -- not logins -- on an invite code.
 	// Existing accounts are unaffected, so turning it on never locks out
@@ -330,7 +327,6 @@ func Load() (*Config, error) {
 		c.Phase2MinScore = 2.0
 	}
 	c.BraveSearchAPIKey = os.Getenv("BRAVE_SEARCH_API_KEY")
-	c.SongkickAPIKey = os.Getenv("SONGKICK_API_KEY")
 	// Not intEnv: that clamps negatives to the default, and negative is a
 	// meaningful value here ("skip the fallback entirely").
 	if v, err := strconv.Atoi(os.Getenv("PHASE2_FALLBACK_BUDGET_SECONDS")); err == nil {
@@ -367,11 +363,9 @@ func Load() (*Config, error) {
 	// = 400, plus ~200 for one same-day location change, plus headroom.
 	// Matches what .env.example ships; see the field comment.
 	c.RateCapTMPerUserDaily = intEnv("RATE_CAP_TM_PER_USER_DAILY", 700)
-	c.RateCapSongkickPerUserDaily = intEnv("RATE_CAP_SONGKICK_PER_USER_DAILY", 100)
 	// Defaults are the documented upstream allowances, so an operator who
 	// sets nothing is bounded by the real limit rather than by nothing.
 	c.RateCapTMAccountDaily = intEnv("RATE_CAP_TM_ACCOUNT_DAILY", 5000)
-	c.RateCapSongkickAccountDaily = intEnv("RATE_CAP_SONGKICK_ACCOUNT_DAILY", 5000)
 	c.InviteRequired = boolEnv("INVITE_REQUIRED", true)
 	c.EmailLoginDailyCap = intEnv("EMAIL_LOGIN_DAILY_CAP", 200)
 	c.ReviewLoginEmail = strings.ToLower(strings.TrimSpace(os.Getenv("REVIEW_LOGIN_EMAIL")))

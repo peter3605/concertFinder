@@ -57,6 +57,17 @@ export default function PrivacyPage() {
           it.
         </li>
         <li>
+          <strong>The address of someone who asks for an invite.</strong> If
+          you ask for an invite on the sign-up page, we keep the address you
+          type, and when you asked, until 30 days after we answer, or 90 days
+          after you asked if we never do. We use it only to answer that
+          request, by email. You do not need an account to ask. To have it
+          deleted sooner, email us at the contact address at the bottom of
+          this page. Deleting your account also deletes a request made with
+          the email address you sign in with; any other request goes on the
+          30 or 90 day schedule above, or sooner if you email us.
+        </li>
+        <li>
           <strong>Artists and genres you pick.</strong> The artists you add
           (stored as Ticketmaster artist IDs and names) and the music genres
           you follow. They decide which concerts we look for.
@@ -135,7 +146,7 @@ export default function PrivacyPage() {
         <li>
           <strong>Amazon Simple Email Service (SES)</strong>, part of AWS,
           delivers our email: sign-in links and codes, address confirmations,
-          the digest and new-show alerts. It receives your email address and
+          invite emails, the digest and new-show alerts. It receives your email address and
           the content of each message.
         </li>
         <li>
@@ -157,7 +168,6 @@ export default function PrivacyPage() {
       </p>
       <ul>
         <li>Ticketmaster Discovery API (concert listings and the artist picker)</li>
-        <li>Songkick API (optional)</li>
         <li>MusicBrainz (for artist website resolution)</li>
         <li>OpenStreetMap Nominatim (for venue geocoding)</li>
       </ul>

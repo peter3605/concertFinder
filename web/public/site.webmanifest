@@ -1,7 +1,7 @@
 {
   "name": "ConcertFinder",
   "short_name": "ConcertFinder",
-  "description": "A personal concert feed built from your Spotify listening.",
+  "description": "Pick the artists and genres you like and see their upcoming shows near you, in one feed.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

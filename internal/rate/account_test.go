@@ -9,12 +9,9 @@ import (
 )
 
 func TestAccountCapLookup(t *testing.T) {
-	c := Caps{TicketmasterAccount: 5000, SongkickAccount: 4000}
+	c := Caps{TicketmasterAccount: 5000}
 	if got := c.AccountCap(SourceTicketmaster); got != 5000 {
 		t.Errorf("TM account cap = %d, want 5000", got)
-	}
-	if got := c.AccountCap(SourceSongkick); got != 4000 {
-		t.Errorf("Songkick account cap = %d, want 4000", got)
 	}
 	if got := c.AccountCap(Source("unknown")); got != 0 {
 		t.Errorf("unknown source = %d, want 0", got)

@@ -225,6 +225,15 @@ func NormalizeInviteCode(s string) string {
 // which is a positional bool rather than a default so that every mint says
 // which kind it means.
 func CreateInviteCode(ctx context.Context, pool *pgxpool.Pool, code, note string, maxRedemptions int, expiresAt *time.Time, spotify bool) (InviteCode, error) {
+	return CreateInviteCodeTx(ctx, pool, code, note, maxRedemptions, expiresAt, spotify)
+}
+
+// CreateInviteCodeTx is CreateInviteCode on a pool or an open transaction
+// (CF-B38: an approval mints its code inside the transaction that stores it
+// on the request). It is the one INSERT; CreateInviteCode calls it.
+func CreateInviteCodeTx(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, code, note string, maxRedemptions int, expiresAt *time.Time, spotify bool) (InviteCode, error) {
 	code = NormalizeInviteCode(code)
 	if code == "" {
 		return InviteCode{}, errors.New("create invite: code is empty")
@@ -232,11 +241,11 @@ func CreateInviteCode(ctx context.Context, pool *pgxpool.Pool, code, note string
 	if maxRedemptions < 1 {
 		return InviteCode{}, fmt.Errorf("create invite: max redemptions must be at least 1, got %d", maxRedemptions)
 	}
-	const q = `
+	const stmt = `
 INSERT INTO invite_codes (code, note, max_redemptions, expires_at, spotify)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING ` + inviteColumns
-	return scanInvite(pool.QueryRow(ctx, q, code, note, maxRedemptions, expiresAt, spotify))
+	return scanInvite(q.QueryRow(ctx, stmt, code, note, maxRedemptions, expiresAt, spotify))
 }
 
 // ListInviteCodes returns every code, newest first. The table is an operator's

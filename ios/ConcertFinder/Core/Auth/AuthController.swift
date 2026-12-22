@@ -63,6 +63,12 @@ final class AuthController: NSObject {
         return (try? await api.checkInvite(trimmed))?.admitsSpotify ?? false
     }
 
+    /// Asks the operator for an invite (CF-B38b). Throws; the form words
+    /// the failure beside itself, not in `authError`.
+    func requestInvite(email: String) async throws {
+        try await api.requestInvite(email: email)
+    }
+
     /// An email sign-in this app started and has not finished. Drives the
     /// "enter the code" step, and outlives the process (see
     /// PendingEmailSignIn) because the link arrives while the app is away.

@@ -101,7 +101,7 @@ func adminRouter(pool *pgxpool.Pool) chi.Router {
 	limiter := auth.NewUserRateLimit(1000, 1000)
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(auth.RequireUser(pool))
-		(&AdminHandler{Pool: pool}).Mount(r, limiter)
+		(&AdminHandler{Pool: pool}).Mount(r, limiter, limiter)
 	})
 	return r
 }
@@ -122,6 +122,7 @@ func adminRoutes(t *testing.T, r chi.Router) [][2]string {
 		// needs the parameters substituted for something a handler will parse.
 		path := strings.ReplaceAll(route, "/*", "")
 		path = strings.ReplaceAll(path, "{code}", "CF-TEST-CODE")
+		path = strings.ReplaceAll(path, "{id}", "00000000-0000-0000-0000-000000000000")
 		out = append(out, [2]string{method, path})
 		return nil
 	})

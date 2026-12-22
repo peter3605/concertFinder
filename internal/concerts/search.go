@@ -301,12 +301,6 @@ func Search(ctx context.Context, d SearchDeps, artists []Target, loc Location) (
 
 	fallbackCtx, cancelFallback := fallbackContext(ctx, budget)
 	defer cancelFallback()
-	// What the chain learns about its sources during this scan, such as a
-	// Songkick key that answers 401 (CF-B34). Per scan rather than per
-	// process: the summary below reports what this scan saw, never a
-	// verdict some earlier scan reached.
-	fbState := &FallbackScanState{}
-	fallbackCtx = WithFallbackScanState(fallbackCtx, fbState)
 
 	m := NewMerger()
 	sem := make(chan struct{}, d.Parallelism)
@@ -348,9 +342,9 @@ func Search(ctx context.Context, d SearchDeps, artists []Target, loc Location) (
 
 	out := m.All()
 	nSkipped := int(skipped.Load())
-	// Ticketmaster only. A refused Songkick permit is the fallback running
-	// short, which by the reasoning below is logged rather than treated as
-	// incompleteness (CF-B30; see rate.Reservations.PrimaryExhausted).
+	// Ticketmaster only. A secondary source running short would be logged
+	// rather than treated as incompleteness, as the fallback's coverage is
+	// below (CF-B30; see rate.Reservations.PrimaryExhausted).
 	capped := rate.FromContext(ctx).PrimaryExhausted()
 
 	// Falling short on fallback coverage is expected on a cold profile and is
@@ -375,9 +369,6 @@ func Search(ctx context.Context, d SearchDeps, artists []Target, loc Location) (
 			"produced_events", fbStats.produced.Load(),
 			"skipped_no_budget", fbStats.skipped.Load(),
 			"total_artists", len(usable),
-			// A dead key is this one field, once per scan, rather than a
-			// per-artist WARN for every escalation (CF-B34).
-			"songkick_unauthorized", fbState.Songkick.Dead(),
 		)
 	}
 
@@ -577,7 +568,7 @@ func loadOrFetchTM(ctx context.Context, d SearchDeps, artistID, attractionID str
 	// follows pagination for an attraction with more than a page of events in
 	// radius, and each of those pages is its own request against the account's
 	// Ticketmaster allowance — charging a single permit for all of them is the
-	// mistake that made RATE_CAP_SONGKICK_PER_USER_DAILY mean half its stated
+	// mistake that makes a per-user cap mean a fraction of its stated
 	// number. The permit above covers page 0; this covers every page after it.
 	//
 	// A refusal is not an error here: page 0 already succeeded, so there are

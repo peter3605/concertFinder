@@ -11,7 +11,6 @@ import (
 
 	"github.com/peterho/concertfinder/internal/concerts"
 	"github.com/peterho/concertfinder/internal/geocoding"
-	"github.com/peterho/concertfinder/internal/rate"
 )
 
 // URLResolver finds an artist's official homepage URL by name. Implemented
@@ -21,15 +20,14 @@ type URLResolver interface {
 	ResolveOfficialURL(ctx context.Context, artistName string) (string, error)
 }
 
-// Chain runs the Tier A → Tier B fallback (§5.4). Any tier returning ≥1
+// Chain runs the fallback (§5.4): resolve an official URL, then read it for JSON-LD. Any tier returning ≥1
 // concert short-circuits later tiers. Errors from one tier are logged but
 // don't halt the chain — partial coverage is still coverage.
 type Chain struct {
 	Pool     *pgxpool.Pool
 	Fetcher  *Fetcher
 	Resolver URLResolver
-	Songkick *SongkickClient
-	// VenueGeo geocodes venue city/state when JSON-LD or Songkick omits
+	// VenueGeo geocodes venue city/state when JSON-LD omits
 	// coordinates. Nil is valid — in that case, no-coord concerts get
 	// dropped in the radius filter.
 	VenueGeo *VenueGeocoder
@@ -45,15 +43,7 @@ func isCtxErr(err error) bool {
 // FindEvents returns concerts for an artist Ticketmaster missed. loc is the
 // user's location; results are haversine-filtered to it.
 func (c *Chain) FindEvents(ctx context.Context, artist concerts.Target, loc concerts.Location) []concerts.Concert {
-	// Tier A — Songkick. (The "cached official URL" step from earlier
-	// designs collapsed into Tier B once the URL resolver got its own
-	// two-tier cache — Tier B is now cache-first-then-fetch by construction.)
-	if c.Songkick.Enabled() {
-		if out := c.trySongkick(ctx, artist, loc); len(out) > 0 {
-			return out
-		}
-	}
-	// Tier B — resolve an official URL (default MusicBrainz, cached in
+	// Resolve an official URL (default MusicBrainz, cached in
 	// mb_url_cache) then scrape the artist's homepage for JSON-LD MusicEvents.
 	if c.Resolver != nil {
 		officialURL, err := c.Resolver.ResolveOfficialURL(ctx, artist.Name)
@@ -69,55 +59,6 @@ func (c *Chain) FindEvents(ctx context.Context, artist concerts.Target, loc conc
 	// Terminal fallback (§5.4.2): a prefilled Google search link. Not yielded
 	// as a Concert — the frontend can surface this out-of-band if desired.
 	return nil
-}
-
-// trySongkick is Tier A. It returns nil whenever Songkick has nothing to
-// offer this artist — no results, a refused permit, or a key Songkick has
-// stopped accepting — and the caller falls through to Tier B in every one
-// of those cases.
-func (c *Chain) trySongkick(ctx context.Context, artist concerts.Target, loc concerts.Location) []concerts.Concert {
-	// Checked before the permit, so an artist skipped because the key is
-	// dead spends nothing. Every production Songkick call answered 401 for
-	// a whole day while each scan still spent its entire allowance on them
-	// (CF-B34) — the Bandsintown failure again: a source contributing
-	// nothing while costing quota.
-	gate := concerts.FallbackScanStateFrom(ctx).SongkickGate()
-	ok, report := gate.Enter(ctx)
-	if !ok {
-		return nil
-	}
-	// Per-user daily quota (design §8.3) rides on the context as a
-	// pre-charged reservation taken out by the scan worker.
-	//
-	// SongkickCallsPerLookup permits, not one: SearchArtistEvents is two
-	// HTTP requests (resolve the artist ID, then fetch its calendar) and
-	// there is no cache between them, so charging a single permit made
-	// RATE_CAP_SONGKICK_PER_USER_DAILY mean twice its stated number.
-	if !rate.AllowN(ctx, rate.SourceSongkick, SongkickCallsPerLookup) {
-		// Over the per-user Songkick cap. Says nothing about the key, so
-		// the gate opens for whoever is waiting on it.
-		report(false)
-		return nil
-	}
-	evs, err := c.Songkick.SearchArtistEvents(ctx, artist.Name)
-	unauthorized := errors.Is(err, ErrSongkickUnauthorized)
-	report(unauthorized)
-	switch {
-	case unauthorized:
-		// One line for the scan rather than one per artist; the summary's
-		// songkick_unauthorized field carries it from here. err names the
-		// path only — the key rides in the query string and is redacted.
-		slog.Warn("songkick refused the API key; skipping it for the rest of this scan",
-			"artist", artist.Name, "err", err)
-		return nil
-	case err != nil && !errors.Is(err, ErrNoAPIKey) && !isCtxErr(err):
-		slog.Warn("songkick failed", "artist", artist.Name, "err", err)
-	}
-	out := filterByRadius(ctx, evs, loc, c.VenueGeo)
-	for i := range out {
-		out[i].Artist.ID = artist.ID
-	}
-	return out
 }
 
 // tryOfficialSite fetches an artist's homepage + a few well-known tour
