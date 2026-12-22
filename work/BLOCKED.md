@@ -61,6 +61,10 @@ is a decision; the orchestrator does not reopen it.
   database's clock with Go's over a 1 ns window, so it can turn a run red at random. Assumed: left as they are.
   Answer:
 
+- **2026-12-21, from CF-B44c: groom a small story?** Signed in on a 320 px wide phone, the site's bottom navigation is 46 px wider than the
+  screen, so the page scrolls sideways. Older than this work.
+  Answer:
+
 ## Blocked tasks
 
 - **CF-B47d, other cities in the iOS app. Stash `CF-B47d blocked (round 3)`, sha `94e1a3baedf695d79ee61b16e66fb0c719d8e540`** (iOS

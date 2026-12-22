@@ -131,7 +131,7 @@ export function ConcertsList({
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             {g.label}
           </h2>
-          <div className="grid gap-3">
+          <div className="grid grid-cols-1 gap-3">
             {g.items.map((e) => (
               <EventCard
                 key={e.event_key}

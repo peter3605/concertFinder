@@ -37,3 +37,7 @@ None.
 
 ## Invariants
 CFI-3: `sales` optional. CFI-1/2: Ticketmaster text only.
+
+## Changes
+- Fix round 1 (`work/reports/CF-B44c-test.md`): give the two card grids (`concerts-list.tsx`, `discover.tsx`, and the saved list if it has its
+  own) a `minmax(0, 1fr)` column, which also cures long event and artist names. Correct the comment above the sale line.

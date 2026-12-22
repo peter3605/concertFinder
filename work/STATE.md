@@ -30,7 +30,8 @@ widget App ID first).
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B44c. Then CF-B44d, then CF-B48b.
+- Current task: CF-B44d. Then CF-B48b.
+- CF-B44c passed after 1 fix round (card width at 320 px).
 - CF-B44b passed after 1 fix round (1173 Go tests).
 - CF-B44a passed first time (1130 Go tests, migration 0038; next is 0039).
 - CF-B44 split in four; spec `docs/specs/on-sale.md`, decision 0004. The `sales` fields are confirmed from the documentation. Reminders are

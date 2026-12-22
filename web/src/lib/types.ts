@@ -106,6 +106,16 @@ export type Act = {
   rescheduled_from?: string;
 };
 
+// When a show's tickets go on sale (CF-B44). Times are UTC instants; past ones
+// are sent too, so the client decides what is next (see nextSale).
+export type Sales = {
+  public_start?: string;
+  // A presale whose name the server dropped arrives without one.
+  presales?: { name?: string; start: string; end?: string }[];
+  // The venue's IANA zone, for showing the times.
+  timezone?: string;
+};
+
 // One show, carrying every artist from the user's profile playing it. A
 // festival the user matched six artists at is a single Event — previously
 // it was six Concert rows filling most of a screen for one night out.
@@ -132,6 +142,8 @@ export type Event = {
   // that differs shows its own label.
   status?: string;
   rescheduled_from?: string;
+  // Absent when nothing is known about the on-sale.
+  sales?: Sales;
   // Only on a feed asked for with cities: which of the cities read found this
   // show ("home" or a city id).
   city_ids?: string[];

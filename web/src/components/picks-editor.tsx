@@ -182,8 +182,8 @@ export function PicksEditor({
       const failed = `Couldn't turn ${on ? 'on' : 'off'} alerts for ${p.name}. Try again.`;
       set(on);
       try {
-        // The colon stays literal. The server's router does not decode %3A,
-        // so encoding the whole ID would store an alert that matches nothing.
+        // The colon stays literal, as in the app. The server reads tm%3A as the
+        // same artist (CF-B42d).
         const r = await mutatingFetch(
           `/api/me/subscribed-artists/tm:${encodeURIComponent(p.attraction_id)}`,
           on

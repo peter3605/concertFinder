@@ -134,7 +134,7 @@ export default function SettingsPage() {
           <PrefRow
             id="instant"
             title="Instant notifications"
-            description="Email as soon as a new show appears for an artist you subscribed to."
+            description="Email as soon as a new show appears for an artist you subscribed to. Alerts can include a reminder before tickets go on sale for shows you saved and artists you get alerts for."
             checked={!!me.instant_notify_opt_in}
             disabled={!me.email || saving}
             onChange={(v) => update({ instant_notify_opt_in: v })}
