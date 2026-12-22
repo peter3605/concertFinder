@@ -75,6 +75,7 @@ is a decision; the orchestrator does not reopen it.
 - **2026-12-22, from CF-B49: groom three small stories?** The first two were found by reading and not reproduced. Assumed: all left as they are.
   - Disconnecting Spotify has the same gap CF-B49 closed for cities: a scan under way when someone disconnects can write their show list
     back, because home is still their place. `CLAUDE.md` says such a list would keep a digest going out. Older than this work.
+    Resolved 2026-12-22: CF-B50.
   - If a city is removed in the moment between its list being saved and the alert step, one alert for it can still go out, or its alert
     baselines stay. No show list is left.
   - `TestRemoveSongkickMigrationDeletesOnlySongkickCounters` fails now and then (once in this run): `internal/rate`'s test setup empties
