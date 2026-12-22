@@ -3,34 +3,35 @@
 The orchestrator keeps this file current and rewrites it after every task. After a compaction or a
 restart, this file and `PLAN.md` are the source of truth, not the conversation.
 
-## Summary (of the first run; a second run started 2026-12-21, see "Now")
+## Summary (second run, finished 2026-12-22)
 
-Run finished 2026-12-21. Every task in `PLAN.md` is done or blocked. Draft PR #130; nothing merged.
+Every task in `PLAN.md` is done or blocked. Draft PR #130; nothing merged.
 
-**Done (In Review on the board):** CF-B38 invite requests, CF-B39 App Store link, CF-B40 Songkick removed, CF-B41 iOS 1.2.0,
-CF-B43 canceled/postponed/rescheduled shows (site, app, notices), CF-B45 a public share page and Share on site and app, CF-B46
-iOS widgets, CF-B48 iOS 1.3.0 prepared. CF-B47 server and site parts (extra cities for accounts without Spotify).
+**Done this run:** CF-B42 alerts for picked artists (server, site, app, and a fix for card and /subscribe bells that stored a wrong ID),
+CF-B44 on-sale times and reminders (server, site, app), CF-B48 second part (store, review and privacy text). Done in the first run:
+CF-B38, B39, B40, B41, B43, B45, B46, B48, and CF-B47's server and site parts.
 
-**Blocked (work/BLOCKED.md):**
-- CF-B42a pick alerts: one failing test after 2 fix rounds (a Ticketmaster timeout counted as covered). Stash `85d4514`. Asks for a
-  third round. CF-B42b/c (site, app) and CF-B44 (on-sale reminders) wait on it.
-- CF-B47d extra cities in the app: one polling path after 2 fix rounds. Stash `8be28c5`. Asks for a third round. 1.3.0 ships without it.
+**Blocked:** CF-B47d, extra cities in the app. Its third round fixed the polling; the final review then found that a tapped alert for an
+extra-city show opens a "missing" banner. Stash `94e1a3b`. Asks for a fourth round. 1.3.0's text does not mention cities.
 
-**Needs Peter (work/BLOCKED.md):** third rounds for CF-B42a and CF-B47d; decision 0003 (Spotify accounts keep one city because
-of the 700 cap); stories to groom (same-day venue change, a canceled bill beside a fallback row, offline launch with cities);
-the privacy sentence on the site is a draft.
+**Needs Peter (work/BLOCKED.md, entries with an empty Answer):** the fourth round for CF-B47d; the on-sale reminder setting; stories to groom.
 
-**After merging:** `docs/checklists/after-merge.md`, including the iOS 1.3.0 release steps in order (register the App Group and
-widget App ID first).
+**After merging:** `docs/checklists/after-merge.md`. Before submitting 1.3.0: set `ON_SALE_REMINDER_HOURS`, and read the privacy text (a draft).
 
-**Merge pieces:** 1 ends at c933cd4 (CF-B41), 2 at 596da0d (CF-B45 part 2), 3 at the branch tip (CF-B48 and the summary).
+**Merge pieces:** 1 ends at c933cd4, 2 at 596da0d, 3 at the branch tip.
+
+**CI:** red from the CF-B44b push until a97e529. A test hung on the 4-CPU runner because four sends at once used up a pool of four connections.
+Production has 20 for five workers. The test pools now match production and a test pins that margin (`CF-B44b-ci` reports).
+
+**Stashes that can be dropped:** `8be28c5` (replaced by `94e1a3b`) and `85d4514` (committed as ecc0f1b).
 
 ## Now
 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B48b, the last one.
+- Current task: none; the run is finished. Next: CF-B47d, if Peter allows a fourth round.
+- CF-B48b passed after 1 fix round (1176 Go tests, 261 iOS tests).
 - CF-B44d passed first time (260 iOS tests). CF-B44 complete. Its review's test items go into CF-B48b.
 - CF-B44c passed after 1 fix round (card width at 320 px).
 - CF-B44b passed after 1 fix round (1173 Go tests).

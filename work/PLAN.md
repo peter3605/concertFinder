@@ -68,7 +68,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B47c | More than one city: site | CF-B47b | done |
 | CF-B47d | More than one city: iOS | CF-B47b | blocked |
 | CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | done |
-| CF-B48b | 1.3.0 store text, review notes and privacy text for whatever passed after CF-B48 | CF-B42c, CF-B44b, CF-B44d, CF-B47d | in progress |
+| CF-B48b | 1.3.0 store text, review notes and privacy text for whatever passed after CF-B48 | CF-B42c, CF-B44b, CF-B44d, CF-B47d | done |
 
 ## Merging in pieces
 
