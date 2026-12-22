@@ -13,7 +13,12 @@ import Foundation
 actor SnapshotCache {
     static let shared = SnapshotCache()
 
-    private let filename = "feed-snapshot.json"
+    private let filename: String
+
+    /// Tests name their own file so they do not share the app's.
+    init(filename: String = "feed-snapshot.json") {
+        self.filename = filename
+    }
 
     private var directory: URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -34,6 +39,11 @@ actor SnapshotCache {
         /// computed the snapshot. The UI shows the server's time; this one
         /// exists to age the cache out.
         let cachedAt: Date
+        /// Which city selection this feed answered (CF-B47): `CitySelection.cacheKey`,
+        /// or nil for the plain home-only request. A restored feed is shown only
+        /// to the same selection, so it never carries one city's shows into
+        /// another's view. Nil for entries written before cities existed.
+        var selection: String? = nil
     }
 
     /// Entries older than this are ignored. A week-old feed is mostly past
@@ -53,7 +63,7 @@ actor SnapshotCache {
         return d
     }()
 
-    func store(_ response: ConcertsResponse) {
+    func store(_ response: ConcertsResponse, selection: CitySelection? = nil) {
         guard let fileURL else { return }
         let entry = Entry(
             events: response.events,
@@ -61,7 +71,8 @@ actor SnapshotCache {
             location: response.location,
             computedAt: response.computedAt,
             complete: response.complete,
-            cachedAt: Date()
+            cachedAt: Date(),
+            selection: selection?.cacheKey
         )
         guard let data = try? Self.encoder.encode(entry) else { return }
         // Atomic so a crash mid-write leaves the previous entry rather than a
@@ -69,13 +80,16 @@ actor SnapshotCache {
         try? data.write(to: fileURL, options: .atomic)
     }
 
-    func load() -> Entry? {
+    func load(selection: CitySelection? = nil) -> Entry? {
         guard let fileURL,
               let data = try? Data(contentsOf: fileURL),
               let entry = try? Self.decoder.decode(Entry.self, from: data)
         else {
             return nil
         }
+        // One file, one selection: a different one's entry is not this view's.
+        // Left on disk rather than cleared, since its own selection may be next.
+        guard entry.selection == selection?.cacheKey else { return nil }
         guard Date().timeIntervalSince(entry.cachedAt) < Self.maxAge else {
             clear()
             return nil

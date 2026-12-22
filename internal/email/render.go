@@ -285,12 +285,16 @@ type layout struct {
 	// notices, when set, replace sections: the body is a list of changes to
 	// shows the person saved (RenderShowNotices).
 	notices []NoticeEntry
+	// onSales, when set, replace sections: the body is a list of shows about
+	// to go on sale (RenderOnSaleReminder).
+	onSales []concerts.Event
 }
 
 func (l layout) text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n%s\n\n", l.title, l.intro)
 	l.noticesText(&b)
+	l.onSalesText(&b)
 	for _, sec := range l.sections {
 		if sec.title != "" {
 			fmt.Fprintf(&b, "### %s ###\n\n", sec.title)
@@ -391,6 +395,7 @@ func (l layout) html() string {
 		cText, esc(l.title), cMuted, esc(l.intro))
 
 	l.noticesHTML(&b)
+	l.onSalesHTML(&b)
 	for _, sec := range l.sections {
 		if sec.title != "" {
 			fmt.Fprintf(&b, `<tr><td class="tx" style="padding:26px 4px 0;font-size:19px;font-weight:800;color:%s">%s</td></tr>`, cText, esc(sec.title))

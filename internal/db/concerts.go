@@ -35,6 +35,9 @@ type ConcertRow struct {
 	// listing vouches for (NoListing) never writes it. It is the page's only
 	// source of artist names.
 	TMLineup []string
+	// OnSaleAt is the public on-sale time, the body's sales.public_start, stored
+	// for the reminder's query (CF-B44). Zero stores null.
+	OnSaleAt time.Time
 	// NoListing is set for a row with no Ticketmaster event ID, which no listing vouches for (the
 	// fallback chain's). Such an answer says nothing about status, IDs or a
 	// replacement, so the upsert keeps what is stored for those.
@@ -52,7 +55,9 @@ type ConcertRow struct {
 //
 // Both statements run in one transaction, and what a cached feed must not
 // outlive is decided from what the write really changed: the stored status or
-// superseded_by of a row that already existed. The rows are read FOR UPDATE in
+// superseded_by of a row that already existed, or a sales object it already had
+// (CF-B44; learning one for the first time does not count, or every first scan
+// after a deploy would empty the cache). The rows are read FOR UPDATE in
 // key order first (so two scans storing one show take turns rather than both
 // seeing the old value) and compared with what the upsert RETURNs; a row the
 // guard left alone returns nothing and counts for nothing. The generation moves
@@ -103,14 +108,14 @@ func UpsertConcerts(ctx context.Context, pool *pgxpool.Pool, rows []ConcertRow) 
 }
 
 // shown is what a feed reads off a stored row besides its body.
-type shown struct{ status, supersededBy string }
+type shown struct{ status, supersededBy, sales string }
 
 // lockShown reads what a feed shows off each existing row, locking them in key
 // order.
 func lockShown(ctx context.Context, tx pgx.Tx, keys []string) (map[string]shown, error) {
 	before := map[string]shown{}
 	locked, err := tx.Query(ctx, `
-SELECT dedup_key, COALESCE(status, ''), COALESCE(superseded_by, '') FROM concerts
+SELECT dedup_key, COALESCE(status, ''), COALESCE(superseded_by, ''), COALESCE(data->>'sales', '') FROM concerts
 WHERE dedup_key = ANY($1::text[]) ORDER BY dedup_key FOR UPDATE`, keys)
 	if err != nil {
 		return nil, err
@@ -119,7 +124,7 @@ WHERE dedup_key = ANY($1::text[]) ORDER BY dedup_key FOR UPDATE`, keys)
 	for locked.Next() {
 		var k string
 		var sh shown
-		if err := locked.Scan(&k, &sh.status, &sh.supersededBy); err != nil {
+		if err := locked.Scan(&k, &sh.status, &sh.supersededBy, &sh.sales); err != nil {
 			return nil, err
 		}
 		before[k] = sh
@@ -144,7 +149,12 @@ func upsertListed(ctx context.Context, tx pgx.Tx, rows []ConcertRow, before map[
 	// One JSON array per row for the same reason: a name may hold any character,
 	// so no separator is safe.
 	lineups := make([]string, len(rows))
+	onSales := make([]*time.Time, len(rows))
 	for i, r := range rows {
+		if !r.OnSaleAt.IsZero() {
+			t := r.OnSaleAt
+			onSales[i] = &t
+		}
 		eventKeys[i] = r.EventKey
 		lineups[i] = "[]"
 		if len(r.TMLineup) > 0 {
@@ -180,15 +190,16 @@ func upsertListed(ctx context.Context, tx pgx.Tx, rows []ConcertRow, before map[
 	// newer than the row that replaced it, so an older cached listing of the
 	// old date cannot move a show back.
 	const q = `
-INSERT INTO concerts (dedup_key, data, event_date, updated_at, status, status_changed_at, as_of, tm_event_ids, event_key, tm_lineup)
+INSERT INTO concerts (dedup_key, data, event_date, updated_at, status, status_changed_at, as_of, tm_event_ids, event_key, tm_lineup, on_sale_at)
 SELECT k, d::jsonb, dt, now(), NULLIF(st, ''),
        CASE WHEN st <> '' THEN now() END,
        ao,
        CASE WHEN ids = '' THEN '{}'::text[] ELSE string_to_array(ids, $7) END,
        NULLIF(ek, ''),
-       NULLIF(ARRAY(SELECT x FROM jsonb_array_elements_text(lu::jsonb) WITH ORDINALITY AS a(x, n) ORDER BY n), '{}')
-FROM unnest($1::text[], $2::jsonb[], $3::timestamptz[], $4::text[], $5::timestamptz[], $6::text[], $8::text[], $9::text[])
-     AS t(k, d, dt, st, ao, ids, ek, lu)
+       NULLIF(ARRAY(SELECT x FROM jsonb_array_elements_text(lu::jsonb) WITH ORDINALITY AS a(x, n) ORDER BY n), '{}'),
+       os
+FROM unnest($1::text[], $2::jsonb[], $3::timestamptz[], $4::text[], $5::timestamptz[], $6::text[], $8::text[], $9::text[], $10::timestamptz[])
+     AS t(k, d, dt, st, ao, ids, ek, lu, os)
 ON CONFLICT (dedup_key) DO UPDATE SET
   data       = EXCLUDED.data,
   event_date = EXCLUDED.event_date,
@@ -200,6 +211,7 @@ ON CONFLICT (dedup_key) DO UPDATE SET
       ELSE concerts.status_changed_at END,
   status     = EXCLUDED.status,
   as_of      = EXCLUDED.as_of,
+  on_sale_at = EXCLUDED.on_sale_at,
   tm_lineup  = COALESCE(EXCLUDED.tm_lineup, concerts.tm_lineup),
   tm_event_ids = ARRAY(SELECT DISTINCT e FROM unnest(concerts.tm_event_ids || EXCLUDED.tm_event_ids) AS e ORDER BY e),
   superseded_by = CASE
@@ -207,9 +219,9 @@ ON CONFLICT (dedup_key) DO UPDATE SET
       WHEN EXCLUDED.as_of > (SELECT n.as_of FROM concerts n WHERE n.dedup_key = concerts.superseded_by) THEN NULL
       ELSE concerts.superseded_by END
 WHERE concerts.as_of IS NULL OR EXCLUDED.as_of >= concerts.as_of
-RETURNING dedup_key, COALESCE(status, ''), COALESCE(superseded_by, '')
+RETURNING dedup_key, COALESCE(status, ''), COALESCE(superseded_by, ''), COALESCE(data->>'sales', '')
 `
-	written, err := tx.Query(ctx, q, keys, datas, dates, statuses, asOfs, ids, idSep, eventKeys, lineups)
+	written, err := tx.Query(ctx, q, keys, datas, dates, statuses, asOfs, ids, idSep, eventKeys, lineups, onSales)
 	if err != nil {
 		return false, err
 	}
@@ -217,10 +229,12 @@ RETURNING dedup_key, COALESCE(status, ''), COALESCE(superseded_by, '')
 	for written.Next() {
 		var k string
 		var sh shown
-		if err := written.Scan(&k, &sh.status, &sh.supersededBy); err != nil {
+		if err := written.Scan(&k, &sh.status, &sh.supersededBy, &sh.sales); err != nil {
 			return false, err
 		}
-		if old, existed := before[k]; existed && old != sh {
+		old, existed := before[k]
+		if existed && (old.status != sh.status || old.supersededBy != sh.supersededBy ||
+			(old.sales != "" && old.sales != sh.sales)) {
 			changed = true
 		}
 	}
@@ -228,8 +242,8 @@ RETURNING dedup_key, COALESCE(status, ''), COALESCE(superseded_by, '')
 }
 
 // upsertUnlisted stores rows no Ticketmaster listing vouches for. It writes the
-// body, but the body's status is the stored one, and the status columns, the
-// event IDs, as_of and any replacement stay as they are: the fallback chain
+// body, but the body's status and sales are the stored ones, and the status
+// columns, the event IDs, as_of, on_sale_at and any replacement stay as they are: the fallback chain
 // knows nothing about them, so a canceled show only it finds stays canceled
 // (CF-B43).
 func upsertUnlisted(ctx context.Context, tx pgx.Tx, rows []ConcertRow) error {
@@ -248,8 +262,11 @@ INSERT INTO concerts (dedup_key, data, event_date, updated_at, event_key)
 SELECT k, d::jsonb, dt, now(), NULLIF(ek, '')
 FROM unnest($1::text[], $2::jsonb[], $3::timestamptz[], $4::text[]) AS t(k, d, dt, ek)
 ON CONFLICT (dedup_key) DO UPDATE SET
-  data = (EXCLUDED.data - 'status') || CASE WHEN concerts.status IS NULL THEN '{}'::jsonb
-                                             ELSE jsonb_build_object('status', concerts.status) END,
+  data = (EXCLUDED.data - 'status' - 'sales')
+         || CASE WHEN concerts.status IS NULL THEN '{}'::jsonb
+                 ELSE jsonb_build_object('status', concerts.status) END
+         || CASE WHEN concerts.data ? 'sales' THEN jsonb_build_object('sales', concerts.data->'sales')
+                 ELSE '{}'::jsonb END,
   event_date = EXCLUDED.event_date,
   event_key = COALESCE(EXCLUDED.event_key, concerts.event_key),
   updated_at = now()

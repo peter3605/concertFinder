@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -76,6 +77,45 @@ type SearchDeps struct {
 	// scans. Must be the *same* gate for every scan in the process to mean
 	// anything. Nil = no gating (every scan may use the fallback).
 	FallbackGate *FallbackGate
+	// Failed, when set, collects the IDs of targets whose Ticketmaster lookup
+	// failed or came back partial. Such a scan is still complete (marking it
+	// incomplete would be the rescan loop described in Search), so this is how
+	// a caller learns an artist was not searched in full. One collector per
+	// scan: it is goroutine-safe but never reset.
+	Failed *FailedTargets
+}
+
+// FailedTargets is a goroutine-safe set of target IDs. The zero value is not
+// usable; a nil *FailedTargets accepts and forgets everything.
+type FailedTargets struct {
+	mu  sync.Mutex
+	ids map[string]struct{}
+}
+
+func NewFailedTargets() *FailedTargets { return &FailedTargets{ids: map[string]struct{}{}} }
+
+func (f *FailedTargets) add(id string) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	f.ids[id] = struct{}{}
+	f.mu.Unlock()
+}
+
+// IDs returns the collected IDs, sorted.
+func (f *FailedTargets) IDs() []string {
+	if f == nil {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, 0, len(f.ids))
+	for id := range f.ids {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // DefaultCacheTTL is how long a cached per-artist upstream response stays
@@ -441,10 +481,14 @@ func searchOne(ctx, fallbackCtx context.Context, d SearchDeps, a Target, loc Loc
 		}
 		attractionID, err := d.TM.ResolveAttraction(ctx, a.Name)
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return nil, err
+			// Only the scan's own end is not this artist's failure. The
+			// client's timeout also matches context.DeadlineExceeded, so the
+			// error alone cannot tell them apart (CF-B42).
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
 			}
 			slog.Warn("TM resolve failed", "artist", a.Name, "err", err)
+			d.Failed.add(a.ID)
 			// Continue without TM this round; skip persisting so we retry later.
 		} else {
 			resolution = db.ArtistResolution{
@@ -471,10 +515,12 @@ func searchOne(ctx, fallbackCtx context.Context, d SearchDeps, a Target, loc Loc
 			tmEvents = evs
 		case errors.Is(err, errRateCapped):
 			capped = true
-		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-			// ctx cleanup — not actionable
+		case ctx.Err() != nil:
+			// The scan's own deadline or cancellation, not actionable here. A
+			// client timeout is not this case and falls through (CF-B42).
 		default:
 			slog.Warn("tm fetch failed", "artist", a.Name, "err", err)
+			d.Failed.add(a.ID)
 		}
 	}
 
@@ -600,6 +646,7 @@ func loadOrFetchTM(ctx context.Context, d SearchDeps, artistID, attractionID str
 		// and that one does mark the scan incomplete, via the denial above.
 		slog.Warn("tm events partially fetched",
 			"attraction", attractionID, "events", len(evs), "err", err)
+		d.Failed.add(artistID)
 	}
 	// Only a complete result may be cached. A truncated one written here would
 	// be served for the whole CacheTTL (12h), which turns a transient quota
@@ -632,11 +679,15 @@ func stampAsOf(evs []ticketmaster.Event, at time.Time) {
 
 // applyListing copies what a Ticketmaster listing says about the show itself
 // onto a concert built from it: its status (and the right to vote on it when
-// listings merge), when it was asked, and its event ID (CF-B43).
+// listings merge), when it was asked, and its event ID (CF-B43), and when its
+// tickets go on sale (CF-B44).
 func applyListing(c *Concert, e ticketmaster.Event) {
 	c.Status = e.Status
 	c.voted = e.StatusRead()
 	c.AsOf = e.AsOf
+	if c.voted {
+		c.Sales = listingSales(e)
+	}
 	if e.ID != "" {
 		c.EventIDs = []string{e.ID}
 	}

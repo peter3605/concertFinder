@@ -84,6 +84,7 @@ struct EventCard: View {
                         .clipShape(Capsule())
                 }
             }
+            SaleLineText(event: event)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Three separate labels read as three swipes for one heading.

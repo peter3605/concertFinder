@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/peterho/concertfinder/internal/affinity"
 	"github.com/peterho/concertfinder/internal/auth"
@@ -121,6 +123,10 @@ type ScanConcertsWorker struct {
 	// Ledger issues the per-user daily quota reservations this scan spends
 	// (design §8.3). Nil = no enforcement.
 	Ledger *rate.Ledger
+	// Fallback is the current place of a person with no saved location, which
+	// is where they are scanned. Unset, their scans write no snapshot and
+	// their feed stays empty, with no error (CF-B49).
+	Fallback FallbackLocation
 }
 
 // ScanMaxAttempts bounds river's retries for a scan. River's default is 25,
@@ -164,7 +170,7 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 		return fmt.Errorf("load genre picks: %w", err)
 	}
 	genres := genreTargets(genrePicks)
-	targets, err := w.targetsFor(ctx, user, len(genres) > 0)
+	targets, usedProfile, err := w.targetsFor(ctx, user, len(genres) > 0)
 	if errors.Is(err, spotify.ErrQuotaExceeded) {
 		return w.waitForSpotifyQuota(ctx, user, job.Args)
 	}
@@ -201,6 +207,7 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 	}
 	deps := w.Deps()
 	deps.MinFallbackScore = w.MinFallbackScore
+	deps.Failed = concerts.NewFailedTargets()
 
 	// Genres first: at most ticketmaster.MaxGenrePages calls each, usually
 	// none (a listing is shared by everyone in the grid cell), so they are
@@ -247,11 +254,21 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 		t := nextQuotaReset(time.Now())
 		retryAfter = &t
 	}
+	failed := deps.Failed.IDs()
 	// Persist partial results too — a half-filled page beats an empty one —
 	// but record that they're partial so the SWR handler keeps treating the
 	// snapshot as stale instead of sitting on it for the full window.
-	if err := persistScanResults(ctx, w.Pool, user.ID, loc, found, incomplete == nil, retryAfter, genreHorizon); err != nil {
+	wrote, err := persistScanResults(ctx, w.Pool, user.ID, loc, w.Fallback, usedProfile, found, incomplete == nil, retryAfter, genreHorizon, failed)
+	if err != nil {
 		return err
+	}
+	if !wrote {
+		// While this scan was queued or running the place was removed
+		// (CF-B49), or the account disconnected Spotify and the scan used the
+		// profile (CF-B50). Nothing is owed for it: no alerts, no baselines,
+		// and no retry even when the scan was incomplete.
+		slog.Info("scan_concerts: place or spotify connection gone, snapshot not written", "user", user.ID)
+		return nil
 	}
 	// Quota accounting goes on the success line too (read before the deferred
 	// Release zeroes it). A secondary-source refusal does not make a scan incomplete
@@ -273,15 +290,14 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 	// The two are independent on purpose: opting into push does not imply
 	// email, the ledger channels are separate (migration 0016), and a user
 	// opted into both must receive both.
-	if w.River != nil {
-		// Detached for the same reason the writes above are: this runs after
-		// up to a full ScanBudget of searching, and an enqueue refused because
-		// the scan's own context expired loses the notification silently —
-		// nothing else ever revisits this snapshot's net-new set.
-		notifyCtx, cancelNotify := detached(ctx, persistBudget)
-		w.enqueueNotifications(notifyCtx, user, found)
-		cancelNotify()
-	}
+	// Detached for the same reason the writes above are: this runs after
+	// up to a full ScanBudget of searching, and an enqueue refused because
+	// the scan's own context expired loses the notification silently --
+	// nothing else ever revisits this snapshot's net-new set. It runs even
+	// with no River client, because noting and baselining are not sending.
+	notifyCtx, cancelNotify := detached(ctx, persistBudget)
+	w.enqueueNotifications(notifyCtx, user, found, loc, incomplete == nil, targets, failed)
+	cancelNotify()
 
 	// Surface incompleteness to river so the job retries (bounded by
 	// ScanMaxAttempts) rather than reporting success on a truncated scan.
@@ -328,11 +344,18 @@ func (w *ScanConcertsWorker) waitForSpotifyQuota(ctx context.Context, user db.Us
 	loc := concerts.Location{Latitude: args.Latitude, Longitude: args.Longitude, RadiusMiles: args.RadiusMiles}
 	markCtx, cancel := detached(ctx, persistBudget)
 	defer cancel()
-	if err := db.MarkSnapshotQuotaWait(markCtx, w.Pool, user.ID, LocationKey(loc), now.Add(d)); err != nil {
+	// Always counted as using the profile: it is the profile being waited for.
+	wrote, err := db.MarkSnapshotQuotaWait(markCtx, w.Pool, user.ID, LocationKey(loc), now.Add(d), true, cityKey, fallbackKey(w.Fallback))
+	switch {
+	case err != nil:
 		// The snooze matters more than the marker: without the marker the
 		// read path over-reports refreshing, without the snooze the scan is
 		// lost. Log and snooze anyway.
 		slog.Warn("scan_concerts: recording spotify quota wait failed", "user", user.ID, "err", err)
+	case !wrote:
+		// No snooze: there is nothing left to wait for (CF-B49, CF-B50).
+		slog.Info("scan_concerts: place or spotify connection gone, not waiting on spotify quota", "user", user.ID)
+		return nil
 	}
 	slog.Info("scan_concerts snoozed: spotify quota exceeded", "user", user.ID, "location", LocationKey(loc), "snooze", d)
 	return river.JobSnooze(d)
@@ -352,35 +375,41 @@ func (w *ScanConcertsWorker) waitForSpotifyQuota(ctx context.Context, user db.Us
 // Exported so a test can drive the real write path for two users colliding
 // on one dedup_key without standing up the Spotify and Ticketmaster halves
 // of a scan.
-func PersistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, found []concerts.Concert, complete bool, retryAfter *time.Time) error {
-	return persistScanResults(ctx, pool, userID, loc, found, complete, retryAfter, "")
+func PersistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, fallback FallbackLocation, usedProfile bool, found []concerts.Concert, complete bool, retryAfter *time.Time) error {
+	_, err := persistScanResults(ctx, pool, userID, loc, fallback, usedProfile, found, complete, retryAfter, "", nil)
+	return err
 }
 
-func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, found []concerts.Concert, complete bool, retryAfter *time.Time, genreHorizon string) error {
+// persistScanResults reports whether the snapshot was written; it is not when
+// the place is no longer the user's (CF-B49), or usedProfile is true and the
+// account has disconnected Spotify (CF-B50). The shared rows are written
+// either way: they belong to nobody.
+func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, fallback FallbackLocation, usedProfile bool, found []concerts.Concert, complete bool, retryAfter *time.Time, genreHorizon string, failed []string) (bool, error) {
 	dedupKeys := make([]string, len(found))
 	rows := make([]db.ConcertRow, len(found))
 	for i, c := range found {
 		row, err := concerts.RowOf(c)
 		if err != nil {
-			return err
+			return false, err
 		}
 		rows[i] = row
 		dedupKeys[i] = c.DedupKey
 	}
 	artistRefs, err := json.Marshal(concerts.RefsOf(found))
 	if err != nil {
-		return err
+		return false, err
 	}
-	return persistScan(ctx, poolStore{pool: pool}, rows, db.ConcertSnapshot{
-		UserID:       userID,
-		LocationKey:  LocationKey(loc),
-		DedupKeys:    dedupKeys,
-		ComputedAt:   time.Now(),
-		Complete:     complete,
-		RetryAfter:   retryAfter,
-		ArtistRefs:   artistRefs,
-		GenreHorizon: genreHorizon,
-	})
+	return persistScan(ctx, poolStore{pool: pool, fallback: fallback}, rows, db.ConcertSnapshot{
+		UserID:        userID,
+		LocationKey:   LocationKey(loc),
+		DedupKeys:     dedupKeys,
+		ComputedAt:    time.Now(),
+		Complete:      complete,
+		RetryAfter:    retryAfter,
+		ArtistRefs:    artistRefs,
+		GenreHorizon:  genreHorizon,
+		FailedArtists: failed,
+	}, usedProfile)
 }
 
 // mergeGenreResults folds a scan's genre listings into its artist results.
@@ -453,12 +482,15 @@ func detached(ctx context.Context, d time.Duration) (context.Context, context.Ca
 // still writes, which is the whole point of the step existing separately.
 type concertStore interface {
 	UpsertConcerts(ctx context.Context, rows []db.ConcertRow) error
-	UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) error
+	UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot, usedProfile bool) (bool, error)
 }
 
 // poolStore is the production concertStore — the package-level db helpers
 // bound to the worker's pool.
-type poolStore struct{ pool *pgxpool.Pool }
+type poolStore struct {
+	pool     *pgxpool.Pool
+	fallback FallbackLocation
+}
 
 func (s poolStore) UpsertConcerts(ctx context.Context, rows []db.ConcertRow) error {
 	if err := db.UpsertConcerts(ctx, s.pool, rows); err != nil {
@@ -470,8 +502,8 @@ func (s poolStore) UpsertConcerts(ctx context.Context, rows []db.ConcertRow) err
 	return nil
 }
 
-func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) error {
-	return db.UpsertConcertSnapshot(ctx, s.pool, snap)
+func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot, usedProfile bool) (bool, error) {
+	return db.UpsertConcertSnapshot(ctx, s.pool, snap, usedProfile, cityKey, fallbackKey(s.fallback))
 }
 
 // persistScan writes a finished scan's results on a context detached from the
@@ -483,13 +515,13 @@ func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSna
 // Writing on it failed both statements and returned the error to river, which
 // retried the entire fan-out — spending the day's quota again to recompute a
 // snapshot that had already been assembled and thrown away.
-func persistScan(ctx context.Context, store concertStore, rows []db.ConcertRow, snap db.ConcertSnapshot) error {
+func persistScan(ctx context.Context, store concertStore, rows []db.ConcertRow, snap db.ConcertSnapshot, usedProfile bool) (bool, error) {
 	persistCtx, cancel := detached(ctx, persistBudget)
 	defer cancel()
 	if err := store.UpsertConcerts(persistCtx, rows); err != nil {
-		return err
+		return false, err
 	}
-	return store.UpsertConcertSnapshot(persistCtx, snap)
+	return store.UpsertConcertSnapshot(persistCtx, snap, usedProfile)
 }
 
 // quotaAttrs renders a scan's per-source accounting as log attributes, one
@@ -570,10 +602,13 @@ func scanQuotaFor(targets []concerts.Target, genres int) int {
 // Spotify's quota (spotify.ErrQuotaExceeded) is returned as an error even
 // when there are picks: it is temporary, and Work snoozes on it; see
 // waitForSpotifyQuota.
-func (w *ScanConcertsWorker) targetsFor(ctx context.Context, user db.User, hasGenres bool) ([]concerts.Target, error) {
+//
+// The bool reports whether any profile artist is in the list, which the
+// snapshot write needs (CF-B50).
+func (w *ScanConcertsWorker) targetsFor(ctx context.Context, user db.User, hasGenres bool) ([]concerts.Target, bool, error) {
 	picks, err := db.ListArtistPicks(ctx, w.Pool, user.ID)
 	if err != nil {
-		return nil, fmt.Errorf("load picks: %w", err)
+		return nil, false, fmt.Errorf("load picks: %w", err)
 	}
 	var profile []spotify.ScoredArtist
 	if user.SpotifyUserID != "" && w.Affinity != nil {
@@ -584,10 +619,12 @@ func (w *ScanConcertsWorker) targetsFor(ctx context.Context, user db.User, hasGe
 		case errors.Is(err, auth.ErrSpotifyDisconnected) && (len(picks) > 0 || hasGenres):
 			slog.Info("scan_concerts: spotify disconnected, scanning picks only", "user", user.ID, "picks", len(picks))
 		default:
-			return nil, err
+			return nil, false, err
 		}
 	}
-	return mergeTargets(pickTargets(picks), profileTargets(profile), spotify.MaxScoredArtists), nil
+	targets := mergeTargets(pickTargets(picks), profileTargets(profile), spotify.MaxScoredArtists)
+	// Picks lead the list, so anything past them came from the profile.
+	return targets, len(targets) > min(len(picks), spotify.MaxScoredArtists), nil
 }
 
 // pickTargets turns hand picks into concert-search targets. Each carries its
@@ -643,28 +680,60 @@ func mergeTargets(picks, profile []concerts.Target, limit int) []concerts.Target
 	return out
 }
 
-// enqueueNotifications picks the subset of just-computed concerts that
-// (a) are future-dated and (b) belong to a subscribed artist, then enqueues
-// one job per opted-in channel carrying whatever that channel has not
-// already sent.
+// jobInserter is the part of *river.Client the alert path uses, so a test can
+// count what would have been enqueued.
+type jobInserter interface {
+	Insert(ctx context.Context, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+}
+
+// enqueueNotifications is the scan's alert step (CF-B42,
+// docs/decisions/0001-what-an-alert-already-knows.md and docs/specs/pick-alerts.md).
+// It runs for every user with subscriptions, whatever is opted in, because
+// noting what a scan finds is what lets a channel switched on later start
+// from now.
+func (w *ScanConcertsWorker) enqueueNotifications(ctx context.Context, user db.User, found []concerts.Concert, loc concerts.Location, complete bool, targets []concerts.Target, failed []string) {
+	var ins jobInserter // stays a nil interface, not a nil *river.Client
+	if w.River != nil {
+		ins = w.River
+	}
+	notifyAlerts(ctx, w.Pool, ins, user, found, loc, complete, targets, failed)
+}
+
+// notifyAlerts picks the future shows by subscribed artists and, per channel,
+// either notes them as known (the channel is off, or the artist has no
+// baseline at this place) or announces those that are in neither the sent
+// ledger nor the known table. Only a complete scan writes baselines.
 //
-// The candidate set is computed once and the *ledger filter* is per channel.
-// Doing it the other way around — filtering once and fanning out — is the
+// The candidate set is computed once and the *filters* are per channel. Doing
+// it the other way around -- filtering once and fanning out -- is the
 // silent-suppression bug migration 0016 documents: whichever channel ran
-// first would consume the other's candidates, and a user opted into both
-// would receive exactly one, with no error anywhere.
-func (w *ScanConcertsWorker) enqueueNotifications(ctx context.Context, user db.User, found []concerts.Concert) {
-	wantsEmail := user.InstantNotifyOptIn && user.Email != ""
-	wantsPush := user.PushOptIn
-	if !wantsEmail && !wantsPush {
+// first would consume the other's candidates.
+//
+// Any failure to read or write either table announces nothing for the scan
+// and logs the user's ID: a missed alert is milder than thirty wrong ones.
+func notifyAlerts(ctx context.Context, pool *pgxpool.Pool, ins jobInserter, user db.User, found []concerts.Concert, loc concerts.Location, complete bool, targets []concerts.Target, failed []string) {
+	subs, err := db.GetSubscribedArtistIDs(ctx, pool, user.ID)
+	if err != nil {
+		slog.Warn("alerts: read subscriptions failed", "err", err, "user", user.ID)
 		return
 	}
-	subs, err := db.GetSubscribedArtistIDs(ctx, w.Pool, user.ID)
-	if err != nil || len(subs) == 0 {
+	if len(subs) == 0 {
 		return
+	}
+	locKey := LocationKey(loc)
+	baselined, err := db.AlertBaselinedArtists(ctx, pool, user.ID, locKey)
+	if err != nil {
+		slog.Warn("alerts: read baselines failed", "err", err, "user", user.ID)
+		return
+	}
+	on := map[db.Channel]bool{
+		db.ChannelEmail: user.InstantNotifyOptIn && user.Email != "",
+		db.ChannelPush:  user.PushOptIn,
 	}
 	now := time.Now()
-	candidates := make([]string, 0)
+	// noted: no baseline yet, whatever the channel. canceled: baselined, so
+	// noted only on a channel that is off.
+	var candidates, canceled, noted []string
 	for _, c := range found {
 		if !c.Date.After(now) {
 			continue
@@ -672,26 +741,103 @@ func (w *ScanConcertsWorker) enqueueNotifications(ctx context.Context, user db.U
 		if _, ok := subs[c.Artist.ID]; !ok {
 			continue
 		}
-		// A canceled show is never announced as new (CF-B43); it is not
-		// recorded as sent either, so it is announced if it comes back.
-		if c.Status == concerts.StatusCanceled {
+		switch _, ok := baselined[c.Artist.ID]; {
+		case !ok:
+			noted = append(noted, c.DedupKey)
+		case c.Status == concerts.StatusCanceled:
+			// A canceled show is never announced as new (CF-B43). It is not
+			// recorded as sent, and on a channel that is on not noted as
+			// known either, so it is announced if it comes back.
+			canceled = append(canceled, c.DedupKey)
+		default:
+			candidates = append(candidates, c.DedupKey)
+		}
+	}
+	channels := []db.Channel{db.ChannelEmail, db.ChannelPush}
+	announce := map[db.Channel][]string{}
+	for _, ch := range channels {
+		note := noted
+		if !on[ch] {
+			note = slices.Concat(noted, candidates, canceled)
+		}
+		if err := db.NoteAlertKnown(ctx, pool, user.ID, ch, note); err != nil {
+			slog.Warn("alerts: note known failed", "err", err, "user", user.ID, "channel", string(ch))
+			return
+		}
+		if !on[ch] || len(candidates) == 0 {
 			continue
 		}
-		candidates = append(candidates, c.DedupKey)
+		unsent, err := unsentFor(ctx, pool, user, ch, candidates)
+		if err != nil {
+			return
+		}
+		fresh, err := db.FilterUnknownDedupKeys(ctx, pool, user.ID, ch, unsent)
+		if err != nil {
+			slog.Warn("alerts: read known failed", "err", err, "user", user.ID, "channel", string(ch))
+			return
+		}
+		announce[ch] = fresh
 	}
-	if len(candidates) == 0 {
+	writeBaselines := func() bool {
+		// Covered (docs/specs/pick-alerts.md): a target whose lookup neither
+		// failed nor came partial; or an artist that is not a target and only
+		// appeared in what the scan found. The database drops current picks
+		// from the second set in the same statement.
+		bad := map[string]struct{}{}
+		for _, id := range failed {
+			bad[id] = struct{}{}
+		}
+		isTarget := map[string]struct{}{}
+		covered := map[string]struct{}{}
+		for _, t := range targets {
+			isTarget[t.ID] = struct{}{}
+			if _, ok := subs[t.ID]; !ok {
+				continue
+			}
+			if _, f := bad[t.ID]; !f {
+				covered[t.ID] = struct{}{}
+			}
+		}
+		seen := map[string]struct{}{}
+		for _, c := range found {
+			if _, ok := subs[c.Artist.ID]; !ok {
+				continue
+			}
+			if _, t := isTarget[c.Artist.ID]; !t {
+				seen[c.Artist.ID] = struct{}{}
+			}
+		}
+		pending := func(m map[string]struct{}) []string {
+			ids := make([]string, 0, len(m))
+			for id := range m {
+				if _, done := baselined[id]; !done {
+					ids = append(ids, id)
+				}
+			}
+			return ids
+		}
+		if err := db.WriteAlertBaselines(ctx, pool, user.ID, locKey, pending(covered), pending(seen)); err != nil {
+			slog.Warn("alerts: write baselines failed", "err", err, "user", user.ID)
+			return false
+		}
+		return true
+	}
+	// Baselines are written before any job is inserted, and a failed write
+	// announces nothing. The job set above was decided from the baselines as
+	// read at the start, so an artist baselined here is announceable next scan.
+	// An incomplete scan may have missed shows, so it notes what it saw and
+	// baselines nothing.
+	if complete && !writeBaselines() {
 		return
 	}
-	if wantsEmail {
-		if keys := w.unsentFor(ctx, user, db.ChannelEmail, candidates); len(keys) > 0 {
-			if _, err := w.River.Insert(ctx, SendInstantNotifyArgs{UserID: user.ID, DedupKeys: keys}, nil); err != nil {
+	if ins != nil {
+		if keys := announce[db.ChannelEmail]; len(keys) > 0 {
+			if _, err := ins.Insert(ctx, SendInstantNotifyArgs{UserID: user.ID, DedupKeys: keys}, nil); err != nil {
 				slog.Warn("instant notify: enqueue failed", "err", err, "user", user.ID)
 			}
 		}
-	}
-	if wantsPush {
-		if keys := w.unsentFor(ctx, user, db.ChannelPush, candidates); len(keys) > 0 {
-			if _, err := w.River.Insert(ctx, SendPushArgs{UserID: user.ID, DedupKeys: keys}, nil); err != nil {
+		if keys := announce[db.ChannelPush]; len(keys) > 0 {
+			if _, err := ins.Insert(ctx, SendPushArgs{UserID: user.ID, DedupKeys: keys}, nil); err != nil {
 				slog.Warn("push: enqueue failed", "err", err, "user", user.ID)
 			}
 		}
@@ -699,12 +845,12 @@ func (w *ScanConcertsWorker) enqueueNotifications(ctx context.Context, user db.U
 }
 
 // unsentFor returns the candidates this channel has not already delivered,
-// in the order they were given.
-func (w *ScanConcertsWorker) unsentFor(ctx context.Context, user db.User, ch db.Channel, candidates []string) []string {
-	unsent, err := db.FilterUnsentDedupKeys(ctx, w.Pool, user.ID, ch, candidates)
+// in the order they were given. An error is logged and returned.
+func unsentFor(ctx context.Context, pool *pgxpool.Pool, user db.User, ch db.Channel, candidates []string) ([]string, error) {
+	unsent, err := db.FilterUnsentDedupKeys(ctx, pool, user.ID, ch, candidates)
 	if err != nil {
 		slog.Warn("notify: filter unsent failed", "err", err, "user", user.ID, "channel", string(ch))
-		return nil
+		return nil, err
 	}
 	out := make([]string, 0, len(unsent))
 	for _, k := range candidates {
@@ -712,7 +858,7 @@ func (w *ScanConcertsWorker) unsentFor(ctx context.Context, user db.User, ch db.
 			out = append(out, k)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // LocationKey produces the canonical string used as user_concert_snapshots.location_key
@@ -722,6 +868,14 @@ func LocationKey(loc concerts.Location) string {
 	return strconv.FormatFloat(loc.Latitude, 'f', 4, 64) + "," +
 		strconv.FormatFloat(loc.Longitude, 'f', 4, 64) + "," +
 		strconv.Itoa(loc.RadiusMiles)
+}
+
+// cityKey and fallbackKey are LocationKey in the shapes the db package's
+// snapshot writers take.
+func cityKey(c db.UserCity) string { return LocationKey(CityLocation(c)) }
+
+func fallbackKey(f FallbackLocation) string {
+	return LocationKey(concerts.Location{Latitude: f.Latitude, Longitude: f.Longitude, RadiusMiles: f.RadiusMiles})
 }
 
 // FanoutAffinityRefreshWorker enqueues a per-user job for every user with a
@@ -795,6 +949,14 @@ func (w *SendDigestWorker) Work(ctx context.Context, job *river.Job[SendDigestAr
 	if user.Email == "" || !user.DigestOptIn {
 		return nil // opted out or no email — silent no-op
 	}
+	// Under the per-(user, channel) send lock, so a digest and an instant
+	// alert (one channel, two triggers) cannot both send a key (CF-B47a).
+	return db.WithSendLock(ctx, w.Pool, user.ID, db.ChannelEmail, func(ctx context.Context) error {
+		return w.digest(ctx, user)
+	})
+}
+
+func (w *SendDigestWorker) digest(ctx context.Context, user db.User) error {
 	// Load the user's current snapshot (their canonical location). Digest
 	// covers the location the user actually browses; multi-location users
 	// get one digest for their most-recently-set location.
@@ -818,25 +980,58 @@ func (w *SendDigestWorker) Work(ctx context.Context, job *river.Job[SendDigestAr
 	} else {
 		slog.Info("digest: user has no saved location, using server default", "user", user.ID)
 	}
-	locKey := LocationKey(target)
-	snap, hit, err := db.GetConcertSnapshot(ctx, w.Pool, user.ID, locKey)
-	if err != nil || !hit {
+	// Every city the account may use (home, plus extras for an account without
+	// Spotify), each by its own snapshot. A city with no snapshot yet is
+	// skipped; with none at all there is nothing to send.
+	locKeys := []string{LocationKey(target)}
+	if user.CitiesAvailable() {
+		cities, err := db.ListUserCities(ctx, w.Pool, user.ID)
+		if err != nil {
+			return err
+		}
+		for _, c := range cities {
+			locKeys = append(locKeys, LocationKey(CityLocation(c)))
+		}
+	}
+	var (
+		parts   []concerts.SnapshotPart
+		seenLoc = map[string]bool{}
+	)
+	for _, locKey := range locKeys {
+		if seenLoc[locKey] {
+			continue // a city at the home place is the same snapshot
+		}
+		seenLoc[locKey] = true
+		snap, hit, err := db.GetConcertSnapshot(ctx, w.Pool, user.ID, locKey)
+		if err != nil {
+			if len(locKeys) == 1 {
+				return nil
+			}
+			return err
+		}
+		if !hit {
+			continue
+		}
+		parts = append(parts, concerts.SnapshotPart{DedupKeys: snap.DedupKeys, ArtistRefs: snap.ArtistRefs})
+	}
+	if len(parts) == 0 {
 		return nil
 	}
-	// Post-normalization: snapshot holds dedup_keys; join against the
+	dedupKeys, refs, err := concerts.UnionSnapshots(parts)
+	if err != nil {
+		return err
+	}
+	// Post-normalization: snapshots hold dedup_keys; join against the
 	// shared concerts table to get full bodies.
-	blobs, err := db.GetConcertsByDedupKeys(ctx, w.Pool, snap.DedupKeys)
+	blobs, err := db.GetConcertsByDedupKeys(ctx, w.Pool, dedupKeys)
 	if err != nil {
 		return err
 	}
-	all, err := concerts.AssembleByKey(snap.DedupKeys, blobs)
+	all, err := concerts.AssembleByKey(dedupKeys, blobs)
 	if err != nil {
 		return err
 	}
-	refs, err := concerts.DecodeArtistRefs(snap.ArtistRefs)
-	if err != nil {
-		return err
-	}
+	concerts.OrderUnion(all, len(parts))
 	concerts.ApplyArtistRefs(all, refs)
 	// First-ever digest caps at 60 days out so we don't dump an entire tour
 	// year into one email. Detected by an exact count of prior sends: the
@@ -916,6 +1111,20 @@ func (w *SendDigestWorker) Work(ctx context.Context, job *river.Job[SendDigestAr
 	for _, c := range fresh {
 		sendKeys = append(sendKeys, c.DedupKey)
 	}
+	// What is about to be mailed was read while the account was connected. If
+	// it has since disconnected, it was built from data it revoked (CF-B50):
+	// nothing is sent or recorded. An account already disconnected when the
+	// digest started reads a picks-only list and is mailed as usual.
+	if user.HasSpotifyCredential() {
+		current, err := db.GetUserByID(ctx, w.Pool, user.ID)
+		if err != nil {
+			return err
+		}
+		if !current.HasSpotifyCredential() {
+			slog.Info("digest: spotify disconnected while composing, not sent", "user", user.ID)
+			return nil
+		}
+	}
 	unsub := w.UnsubscribeBase + "/api/unsubscribe?token=" + w.UnsubscribeToken(user.ID)
 	msg := email.RenderDigest(audienceFor(user, w.UnsubscribeBase, unsub), fresh, moreEvents, matches.Chosen)
 	// Send first, record only what landed. See sendAndRecord for why this
@@ -961,8 +1170,17 @@ func (w *SendInstantNotifyWorker) Work(ctx context.Context, job *river.Job[SendI
 	if user.Email == "" || !user.InstantNotifyOptIn {
 		return nil // opted out between enqueue and run
 	}
+	// The unsent filter, the send and the record run under one lock, so two
+	// jobs holding the same key (two cities' scans found one show) send it
+	// once (CF-B47a, CFI-7). Shared with the digest: one channel.
+	return db.WithSendLock(ctx, w.Pool, user.ID, db.ChannelEmail, func(ctx context.Context) error {
+		return w.send(ctx, user, job.Args.DedupKeys)
+	})
+}
+
+func (w *SendInstantNotifyWorker) send(ctx context.Context, user db.User, dedupKeys []string) error {
 	// Filter out anything already sent (idempotent under retry).
-	unsent, err := db.FilterUnsentDedupKeys(ctx, w.Pool, user.ID, db.ChannelEmail, job.Args.DedupKeys)
+	unsent, err := db.FilterUnsentDedupKeys(ctx, w.Pool, user.ID, db.ChannelEmail, dedupKeys)
 	if err != nil {
 		return err
 	}
@@ -978,7 +1196,7 @@ func (w *SendInstantNotifyWorker) Work(ctx context.Context, job *river.Job[SendI
 	// randomizes map iteration, and AssembleByKey preserves whatever order
 	// it's handed, so this used to produce emails listing shows at random.
 	keys := make([]string, 0, len(unsent))
-	for _, k := range job.Args.DedupKeys {
+	for _, k := range dedupKeys {
 		if _, ok := unsent[k]; ok {
 			keys = append(keys, k)
 		}
@@ -1075,6 +1293,7 @@ func (w *JanitorWorker) Work(ctx context.Context, _ *river.Job[JanitorArgs]) err
 		// night, forever.
 		{"expired_sessions", func(c context.Context) (int64, error) { return db.PruneExpiredSessions(c, w.Pool) }},
 		{"stale_snapshots", w.pruneStaleSnapshots},
+		{"alert_known", func(c context.Context) (int64, error) { return db.PruneAlertKnown(c, w.Pool) }},
 		{"old_digest_sent", func(c context.Context) (int64, error) { return db.PruneOldDigestSent(c, w.Pool, 180) }},
 		// Notices about saved shows (CF-B43) go once their show is no longer
 		// in concerts, which PrunePastConcerts removes a week after it happens.
@@ -1113,9 +1332,23 @@ func (w *JanitorWorker) Work(ctx context.Context, _ *river.Job[JanitorArgs]) err
 // the format whose disagreement with the first would delete the snapshot a
 // user is actively looking at.
 func (w *JanitorWorker) pruneStaleSnapshots(ctx context.Context) (int64, error) {
-	locs, err := db.ListCurrentLocations(ctx, w.Pool)
+	keep, err := currentLocationKeys(ctx, w.Pool)
 	if err != nil {
 		return 0, err
+	}
+	return db.PruneStaleSnapshots(ctx, w.Pool, keep, 30)
+}
+
+// currentLocationKeys is every saved place that counts: each person's home, and
+// every extra city of an account that may use them (CF-B47a). One that may not
+// (a Spotify account's) is left out: its snapshot is neither read nor
+// refreshed, and keeping it would hold the row forever. The trap is the
+// reverse: leaving cities out here ages out a current city's snapshot after 30
+// days, and the next read finds nothing.
+func currentLocationKeys(ctx context.Context, pool *pgxpool.Pool) ([]db.CurrentLocationKey, error) {
+	locs, err := db.ListCurrentLocations(ctx, pool)
+	if err != nil {
+		return nil, err
 	}
 	keep := make([]db.CurrentLocationKey, 0, len(locs))
 	for _, l := range locs {
@@ -1128,7 +1361,17 @@ func (w *JanitorWorker) pruneStaleSnapshots(ctx context.Context) (int64, error) 
 			}),
 		})
 	}
-	return db.PruneStaleSnapshots(ctx, w.Pool, keep, 30)
+	cities, err := db.ListUsableUserCities(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cities {
+		keep = append(keep, db.CurrentLocationKey{
+			UserID:      c.UserID,
+			LocationKey: LocationKey(CityLocation(c)),
+		})
+	}
+	return keep, nil
 }
 
 // FanoutSendDigestWorker enqueues one SendDigestArgs per opted-in user with
@@ -1198,7 +1441,7 @@ func (w *FanoutScanConcertsWorker) Work(ctx context.Context, _ *river.Job[Fanout
 	// (CF-30), so they are not queued: each such job would take a worker slot
 	// to discover that.
 	const q = `
-SELECT DISTINCT s.user_id, ul.latitude, ul.longitude, ul.radius_miles
+SELECT DISTINCT s.user_id, ul.latitude, ul.longitude, ul.radius_miles, COALESCE(u.spotify_user_id, '') = ''
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 LEFT JOIN user_locations ul ON ul.user_id = s.user_id
@@ -1217,27 +1460,66 @@ WHERE s.last_seen_at > now() - interval '14 days'
 		lat    *float64
 		lng    *float64
 		radius *int
+		// noSpotify marks an account that may keep extra cities (CF-B47a).
+		noSpotify bool
 	}
 	var targets []target
 	for rows.Next() {
 		var t target
-		if err := rows.Scan(&t.id, &t.lat, &t.lng, &t.radius); err != nil {
+		if err := rows.Scan(&t.id, &t.lat, &t.lng, &t.radius, &t.noSpotify); err != nil {
 			return err
 		}
 		targets = append(targets, t)
 	}
-	slog.Info("fanout: scanning concerts", "count", len(targets))
-	for i, t := range targets {
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	// One scan per place an account may use: home, and for an account without
+	// Spotify its extra cities (docs/specs/cities.md). A Spotify account's
+	// cities rows are ignored: the cost reason is in decision 0003. Each is an
+	// ordinary scan, spending the same per-user and account quota.
+	extra := map[uuid.UUID][]db.UserCity{}
+	if cs, err := db.ListAllUserCities(ctx, w.Pool); err != nil {
+		slog.Warn("fanout: listing extra cities failed; scanning home only", "err", err)
+	} else {
+		for _, c := range cs {
+			extra[c.UserID] = append(extra[c.UserID], c)
+		}
+	}
+	type scan struct {
+		id       uuid.UUID
+		lat, lng float64
+		radius   int
+	}
+	var scans []scan
+	for _, t := range targets {
 		lat, lng, radius := w.Fallback.Latitude, w.Fallback.Longitude, w.Fallback.RadiusMiles
 		if t.lat != nil && t.lng != nil && t.radius != nil {
 			lat, lng, radius = *t.lat, *t.lng, *t.radius
 		}
-		args := ScanConcertsArgs{UserID: t.id, Latitude: lat, Longitude: lng, RadiusMiles: radius}
+		scans = append(scans, scan{t.id, lat, lng, radius})
+		if !t.noSpotify {
+			continue
+		}
+		seen := map[string]bool{LocationKey(concerts.Location{Latitude: lat, Longitude: lng, RadiusMiles: radius}): true}
+		for _, c := range extra[t.id] {
+			k := LocationKey(CityLocation(c))
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			scans = append(scans, scan{t.id, c.Latitude, c.Longitude, c.RadiusMiles})
+		}
+	}
+	slog.Info("fanout: scanning concerts", "count", len(scans), "users", len(targets))
+	for i, t := range scans {
+		args := ScanConcertsArgs{UserID: t.id, Latitude: t.lat, Longitude: t.lng, RadiusMiles: t.radius}
 		// Spread the batch across SpreadWindow so N users don't all hit
 		// MB + Nominatim + TM in the same second.
 		offset := time.Duration(0)
-		if len(targets) > 1 {
-			offset = SpreadWindow * time.Duration(i) / time.Duration(len(targets))
+		if len(scans) > 1 {
+			offset = SpreadWindow * time.Duration(i) / time.Duration(len(scans))
 		}
 		if _, err := w.Client.Insert(ctx, args, &river.InsertOpts{
 			ScheduledAt: time.Now().Add(offset),
@@ -1349,4 +1631,10 @@ func audienceFor(u db.User, siteURL, unsubURL string) email.Audience {
 		SiteURL:        siteURL,
 		UnsubscribeURL: unsubURL,
 	}
+}
+
+// CityLocation is the one mapping from an extra city to the location a scan,
+// a snapshot key and the feed use (CF-B47b).
+func CityLocation(c db.UserCity) concerts.Location {
+	return concerts.Location{Latitude: c.Latitude, Longitude: c.Longitude, RadiusMiles: c.RadiusMiles}
 }

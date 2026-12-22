@@ -42,6 +42,11 @@ type SweepShowNoticesWorker struct {
 	Client NoticeInserter
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// OnSaleLead is how long before the public on-sale a reminder is owed
+	// (ON_SALE_REMINDER_HOURS, CF-B44b). Zero means none are sent.
+	OnSaleLead time.Duration
+	// Fallback is the current place of a person with no saved location.
+	Fallback FallbackLocation
 }
 
 func (w *SweepShowNoticesWorker) Work(ctx context.Context, _ *river.Job[SweepShowNoticesArgs]) error {
@@ -53,6 +58,14 @@ func (w *SweepShowNoticesWorker) Work(ctx context.Context, _ *river.Job[SweepSho
 	if err != nil {
 		return err
 	}
+	w.queue(ctx, "show notices", owed, func(u uuid.UUID, ch db.Channel) river.JobArgs {
+		return SendShowNoticeArgs{UserID: u, Channel: string(ch)}
+	})
+	return w.sweepOnSale(ctx, now)
+}
+
+// queue inserts one send per person and channel that is owed something.
+func (w *SweepShowNoticesWorker) queue(ctx context.Context, what string, owed []db.OwedNotice, args func(uuid.UUID, db.Channel) river.JobArgs) {
 	type target struct {
 		user    uuid.UUID
 		channel db.Channel
@@ -67,16 +80,15 @@ func (w *SweepShowNoticesWorker) Work(ctx context.Context, _ *river.Job[SweepSho
 		seen[t] = struct{}{}
 		// nil opts: the uniqueness is declared on the args, and opts given here
 		// would replace it (the same rule ScanConcertsArgs documents).
-		if _, err := w.Client.Insert(ctx, SendShowNoticeArgs{UserID: o.UserID, Channel: string(o.Channel)}, nil); err != nil {
-			slog.Warn("show notices: enqueue failed", "user", o.UserID, "channel", string(o.Channel), "err", err)
+		if _, err := w.Client.Insert(ctx, args(o.UserID, o.Channel), nil); err != nil {
+			slog.Warn(what+": enqueue failed", "user", o.UserID, "channel", string(o.Channel), "err", err)
 			continue
 		}
 		queued++
 	}
 	if len(owed) > 0 {
-		slog.Info("show notices: swept", "owed", len(owed), "sends_queued", queued)
+		slog.Info(what+": swept", "owed", len(owed), "sends_queued", queued)
 	}
-	return nil
 }
 
 // SendShowNoticeWorker delivers one person's owed notices on one channel.
@@ -141,49 +153,60 @@ func (w *SendShowNoticeWorker) Work(ctx context.Context, job *river.Job[SendShow
 func (w *SendShowNoticeWorker) sendEmail(ctx context.Context, user db.User, entries []email.NoticeEntry, keys []db.NoticeKey) error {
 	unsub := w.UnsubscribeBase + "/api/unsubscribe?token=" + w.UnsubscribeToken(user.ID)
 	msg := email.RenderShowNotices(audienceFor(user, w.UnsubscribeBase, unsub), entries)
-	dedup := make([]string, len(keys))
-	for i, k := range keys {
-		dedup[i] = k.DedupKey
-	}
-	// The same ordering as every other email: send first, record only what
-	// landed (sendAndRecord). A failed send leaves the notice owed, so the
-	// retry and the next sweep find it again.
-	if err := sendAndRecord(ctx, w.Sender, msg, dedup, func(ctx context.Context, _ []string) error {
-		return db.RecordShowNotices(ctx, w.Pool, user.ID, db.ChannelEmail, keys)
-	}); err != nil {
-		slog.Warn("show notice: email failed; left owed so the retry re-sends", "err", err, "user", user.ID)
-		return err
-	}
-	slog.Info("show notice sent", "user", user.ID, "channel", "email", "shows", len(entries))
-	return nil
+	return deliverNoticeEmail(ctx, w.Pool, w.Sender, "show notice", user.ID, msg, keys, len(entries))
 }
 
 func (w *SendShowNoticeWorker) sendPush(ctx context.Context, user db.User, entries []email.NoticeEntry, keys []db.NoticeKey) error {
 	if w.Push == nil {
 		return nil
 	}
-	devices, err := db.ListLiveDevices(ctx, w.Pool, user.ID)
+	return deliverNoticePush(ctx, w.Pool, w.Push, "show notice", user.ID, noticeNotification(entries), keys, len(entries))
+}
+
+// deliverNoticeEmail sends one email about shows and writes the notice ledger
+// for them. The same ordering as every other email: send first, record only
+// what landed (sendAndRecord). A failed send leaves it owed, so the retry and
+// the next sweep find it again.
+func deliverNoticeEmail(ctx context.Context, pool *pgxpool.Pool, sender MailSender, what string, userID uuid.UUID, msg email.Message, keys []db.NoticeKey, shows int) error {
+	dedup := make([]string, len(keys))
+	for i, k := range keys {
+		dedup[i] = k.DedupKey
+	}
+	if err := sendAndRecord(ctx, sender, msg, dedup, func(ctx context.Context, _ []string) error {
+		return db.RecordShowNotices(ctx, pool, userID, db.ChannelEmail, keys)
+	}); err != nil {
+		slog.Warn(what+": email failed; left owed so the retry re-sends", "err", err, "user", userID)
+		return err
+	}
+	slog.Info(what+" sent", "user", userID, "channel", "email", "shows", shows)
+	return nil
+}
+
+// deliverNoticePush pushes one notification to the person's devices and writes
+// the notice ledger.
+func deliverNoticePush(ctx context.Context, pool *pgxpool.Pool, pusher noticePusher, what string, userID uuid.UUID, n push.Notification, keys []db.NoticeKey, shows int) error {
+	devices, err := db.ListLiveDevices(ctx, pool, userID)
 	if err != nil {
 		return err
 	}
-	devices = forEnvironment(devices, w.Push.Environments(), user.ID)
+	devices = forEnvironment(devices, pusher.Environments(), userID)
 	if len(devices) == 0 {
 		return nil
 	}
-	sent, retired, transient := sendToDevices(ctx, w.Push, noticeNotification(entries), devices, user.ID, func(d db.Device) {
-		if derr := db.DisableDevice(ctx, w.Pool, user.ID, d.DeviceToken); derr != nil {
-			slog.Warn("push: disable device failed", "err", derr, "user", user.ID)
+	sent, retired, transient := sendToDevices(ctx, pusher, n, devices, userID, func(d db.Device) {
+		if derr := db.DisableDevice(ctx, pool, userID, d.DeviceToken); derr != nil {
+			slog.Warn("push: disable device failed", "err", derr, "user", userID)
 		}
 	})
 	// Recorded after the round, and only when nothing failed in a way a retry
 	// could fix: a token that is dead will never succeed, so it counts as
 	// handled, exactly as in SendPushWorker.
 	if transient == 0 {
-		if err := db.RecordShowNotices(ctx, w.Pool, user.ID, db.ChannelPush, keys); err != nil {
+		if err := db.RecordShowNotices(ctx, pool, userID, db.ChannelPush, keys); err != nil {
 			return err
 		}
 	}
-	slog.Info("show notice pushed", "user", user.ID, "shows", len(entries),
+	slog.Info(what+" pushed", "user", userID, "shows", shows,
 		"deliveries", sent, "devices_retired", retired, "transient_failures", transient)
 	if transient > 0 {
 		return fmt.Errorf("push: %d send(s) failed transiently", transient)

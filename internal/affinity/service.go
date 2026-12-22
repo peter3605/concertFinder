@@ -87,7 +87,9 @@ func (s *Service) ReasonsFor(ctx context.Context, userID uuid.UUID) (map[string]
 	return Reasons(artists), nil
 }
 
-// Compute forces a fresh computation and persists the result.
+// Compute forces a fresh computation and persists the result. An account that
+// disconnected while it ran gets auth.ErrSpotifyDisconnected and no artists
+// (CF-B50), so nothing is built from a profile that was not stored.
 func (s *Service) Compute(ctx context.Context, u User) ([]spotify.ScoredArtist, error) {
 	cctx, cancel := context.WithTimeout(ctx, ComputeTimeout)
 	defer cancel()
@@ -138,8 +140,12 @@ func (s *Service) Compute(ctx context.Context, u User) ([]spotify.ScoredArtist, 
 	if err != nil {
 		return nil, fmt.Errorf("marshal: %w", err)
 	}
-	if err := db.SaveAffinityProfile(ctx, s.Pool, u.ID, blob); err != nil {
+	saved, err := db.SaveAffinityProfile(ctx, s.Pool, u.ID, blob)
+	if err != nil {
 		return artists, fmt.Errorf("save: %w", err)
+	}
+	if !saved {
+		return nil, fmt.Errorf("save: %w", auth.ErrSpotifyDisconnected)
 	}
 	return artists, nil
 }

@@ -95,7 +95,7 @@ VALUES ($1, $2, 'Digest Test', 'ct'::bytea, 'n'::bytea, 'digest@example.com', tr
 		t.Fatal(err)
 	}
 	loc := concerts.Location{Latitude: fallback.Latitude, Longitude: fallback.Longitude, RadiusMiles: fallback.RadiusMiles}
-	if err := db.UpsertConcertSnapshot(ctx, pool, db.ConcertSnapshot{
+	if err := upsertSnapshot(ctx, pool, db.ConcertSnapshot{
 		UserID: userID, LocationKey: LocationKey(loc), DedupKeys: keys,
 		ComputedAt: time.Now(), Complete: true, ArtistRefs: refs,
 	}); err != nil {

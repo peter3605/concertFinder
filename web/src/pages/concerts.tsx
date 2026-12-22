@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FilterBar } from '@/components/filter-bar';
 import { ConcertsList } from '@/components/concerts-list';
 import { LocationBar } from '@/components/location-bar';
+import { OtherCities } from '@/components/other-cities';
 import { LocationPrompt } from '@/components/location-prompt';
 import { SaveSubscribeHint } from '@/components/save-subscribe-hint';
 import { ActionError } from '@/components/action-error';
@@ -16,6 +17,9 @@ import {
   EMPTY_FILTERS,
   hasActiveFilters,
   hasSpotify,
+  type CitiesResponse,
+  type City,
+  type CitySelection,
   type FiltersState,
   type Location,
 } from '@/lib/types';
@@ -37,9 +41,18 @@ export default function ConcertsPage() {
   // Bumped to open the location bar's city field — from the first-run prompt,
   // whether the user asks for it or the browser refuses the geolocation dialog.
   const [editLocationToken, setEditLocationToken] = useState(0);
+  // GET /me/cities: whether this account may have extra cities, and which.
+  // The feed waits for the answer (a failure counts as an answer: no cities),
+  // so its first request already carries the right parameter.
+  const [citiesInfo, setCitiesInfo] = useState<CitiesResponse | null>(null);
+  const [citiesKnown, setCitiesKnown] = useState(false);
+  const [selection, setSelection] = useState<CitySelection>('all');
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const { auth } = useAuth();
+  // Something onboarding has to say once the person is here (CF-B42).
+  const notice = (useLocation().state as { notice?: string } | null)?.notice ?? null;
+  const navigate = useNavigate();
   const spotify = auth.kind === 'signed_in' && hasSpotify(auth.me);
   // A brand-new Spotify account, on the fallback city, that has not yet said
   // where it is. The feed is not read until it does (or chooses the default
@@ -56,10 +69,29 @@ export default function ConcertsPage() {
   // location itself) only comes back from the feed request.
   const awaitingLocation =
     spotify && !!location?.is_default && !!location.first_run && !usingDefault;
-  const feedEnabled = locationKnown && !awaitingLocation;
+  const feedEnabled = locationKnown && citiesKnown && !awaitingLocation;
+  // Only an account that may use cities and has at least one asks with a city
+  // parameter; everyone else sends exactly the request they always did. A
+  // choice that names a city no longer in the list is "All".
+  const cityList = citiesInfo?.available ? citiesInfo.cities : [];
+  const withCities = cityList.length > 0;
+  const effectiveSelection: CitySelection =
+    selection === 'all' || selection === 'home' || cityList.some((c) => c.id === selection)
+      ? selection
+      : 'all';
+  const cityParam = !withCities
+    ? ''
+    : effectiveSelection === 'all'
+      ? 'cities=all'
+      : `city=${encodeURIComponent(effectiveSelection)}`;
+  // The chosen city was removed elsewhere: back to "All", and read the list again.
+  function cityGone() {
+    setSelection('all');
+    void loadCities();
+  }
   const { state, toggleSaved, toggleSubscribed, actionError, dismissActionError } = useConcerts(
     filters,
-    { reloadToken: reloadVersion, enabled: feedEnabled },
+    { reloadToken: reloadVersion, enabled: feedEnabled, cityParam, onCityGone: cityGone },
   );
   const refreshing = state.kind === 'loaded' && state.data.refreshing;
 
@@ -67,7 +99,10 @@ export default function ConcertsPage() {
     setRefreshBusy(true);
     setRefreshError(null);
     try {
-      const r = await mutatingFetch('/api/me/concerts/refresh', { method: 'POST' });
+      const r = await mutatingFetch(
+        `/api/me/concerts/refresh${cityParam ? `?${cityParam}` : ''}`,
+        { method: 'POST' },
+      );
       if (r.status === 202) {
         // Refetch, which picks up refreshing:true and hands off to the hook's
         // existing bounded poll loop.
@@ -77,6 +112,10 @@ export default function ConcertsPage() {
       if (r.status === 429) {
         const body = (await r.json()) as { retry_after?: string; reason?: string };
         setRefreshError(refusalMessage(body.reason, body.retry_after));
+        return;
+      }
+      if (r.status === 404 && cityParam.startsWith('city=')) {
+        cityGone();
         return;
       }
       setRefreshError("Couldn't start a refresh. Try again.");
@@ -117,6 +156,42 @@ export default function ConcertsPage() {
       cancelled = true;
     };
   }, []);
+
+  // Reads the list; a failure counts as "no cities". Reused when a chosen city
+  // turns out to be gone.
+  async function loadCities() {
+    let info: CitiesResponse | null = null;
+    try {
+      const r = await apiFetch('/api/me/cities');
+      info = r.ok ? ((await r.json()) as CitiesResponse) : null;
+    } catch {
+      info = null;
+    }
+    setCitiesInfo(info);
+    setCitiesKnown(true);
+  }
+
+  // A Spotify account never has extra cities, and the site already knows it,
+  // so it does not ask.
+  useEffect(() => {
+    if (auth.kind === 'loading') return;
+    if (spotify) {
+      setCitiesKnown(true);
+      return;
+    }
+    void loadCities();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spotify, auth.kind]);
+
+  // After an add or a remove: take the new list, put the choice back on "All"
+  // if the chosen city is gone, and fetch the feed again.
+  function onCitiesChanged(cities: City[]) {
+    setCitiesInfo((prev) => (prev ? { ...prev, cities } : prev));
+    setSelection((sel) =>
+      sel === 'all' || sel === 'home' || cities.some((c) => c.id === sel) ? sel : 'all',
+    );
+    setReloadVersion((v) => v + 1);
+  }
 
   function onLocationSaved(loc: Location) {
     setLocation(loc);
@@ -202,6 +277,27 @@ export default function ConcertsPage() {
           openEditorToken={editLocationToken}
         />
       )}
+      <OtherCities info={citiesInfo} onChanged={onCitiesChanged} />
+      {withCities && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Show concerts for">
+          {[
+            { id: 'all', label: 'All' },
+            { id: 'home', label: location?.display_name ?? 'Home' },
+            ...cityList.map((c) => ({ id: c.id, label: c.label })),
+          ].map((o) => (
+            <Button
+              key={o.id}
+              size="sm"
+              variant={effectiveSelection === o.id ? 'default' : 'outline'}
+              aria-pressed={effectiveSelection === o.id}
+              onClick={() => setSelection(o.id)}
+            >
+              {o.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      <ActionError message={notice} onDismiss={() => navigate('.', { replace: true, state: null })} />
       <ActionError message={refreshError} onDismiss={() => setRefreshError(null)} />
       <ActionError message={actionError} onDismiss={dismissActionError} />
       {/* The bar and the list stay mounted across a filter change — the fetch

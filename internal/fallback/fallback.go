@@ -20,9 +20,9 @@ type URLResolver interface {
 	ResolveOfficialURL(ctx context.Context, artistName string) (string, error)
 }
 
-// Chain runs the fallback (§5.4): resolve an official URL, then read it for JSON-LD. Any tier returning ≥1
-// concert short-circuits later tiers. Errors from one tier are logged but
-// don't halt the chain — partial coverage is still coverage.
+// Chain runs the fallback (§5.4): resolve the artist's official URL, then
+// read that site for JSON-LD events. A failed lookup is logged and yields no
+// concerts.
 type Chain struct {
 	Pool     *pgxpool.Pool
 	Fetcher  *Fetcher
@@ -64,7 +64,7 @@ func (c *Chain) FindEvents(ctx context.Context, artist concerts.Target, loc conc
 // tryOfficialSite fetches an artist's homepage + a few well-known tour
 // paths and extracts JSON-LD MusicEvents. The URL is passed in by the caller
 // (from the Resolver on the fallback path); we no longer maintain a
-// per-artist-ID URL cache in artist_resolutions — Tier A.1 for the "we
+// per-artist-ID URL cache in artist_resolutions — the "we
 // already know this artist's site" case now hits mb_url_cache via
 // c.Resolver instead.
 func (c *Chain) tryOfficialSite(ctx context.Context, artist concerts.Target, loc concerts.Location, officialURL string) []concerts.Concert {

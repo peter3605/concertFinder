@@ -50,7 +50,8 @@ export default function PrivacyPage() {
         <li>
           <strong>Your email address.</strong> We collect it directly from
           everyone: it is how email sign-in works, and it is where the weekly
-          digest and new-show alerts go. With Sign in with Apple you can choose
+          digest, new-show alerts, notices about saved shows and on-sale
+          reminders go. With Sign in with Apple you can choose
           Hide My Email, in which case we only ever see an Apple private relay
           address (ending in <code>privaterelay.appleid.com</code>) and Apple
           forwards our mail to you. We never try to learn the address behind
@@ -72,10 +73,22 @@ export default function PrivacyPage() {
           (stored as Ticketmaster artist IDs and names) and the music genres
           you follow. They decide which concerts we look for.
         </li>
-        <li><strong>Your location and search radius.</strong> The city or coordinates you set for concert search. On iPhone this is a one-time, coarse fix you ask for; nothing is tracked in the background.</li>
+        <li><strong>Your location and search radius.</strong> The city or coordinates you set for concert search. On iPhone this is a one-time, coarse fix you ask for; nothing is tracked in the background. An account without Spotify may store up to three places (home and two more); removing one deletes the list of shows we found there; what your alerts have covered is kept as described below.</li>
         <li><strong>Concerts you save.</strong> A list of shows you've bookmarked.</li>
-        <li><strong>Notices we sent you.</strong> A note of which canceled or postponed shows we have already told you about, so we tell you once. It is removed when the show is, or when you delete your account.</li>
-        <li><strong>Artists you subscribe to.</strong> The artists you follow for new-show alerts.</li>
+        <li><strong>Notices we sent you.</strong> A note of which new shows we have already emailed or notified you about, which canceled or postponed shows we have told you about, and which shows we have sent you an on-sale reminder for, so we tell you once. Notes about new shows are kept for at least 180 days after we send them, and until the show is removed from our listings; the others go when the show does. Deleting your account removes them all.</li>
+        <li><strong>Artists you subscribe to.</strong> The artists you follow for new-show alerts and on-sale reminders.</li>
+        <li>
+          <strong>What your alerts have already covered.</strong> For each
+          artist you have an alert for, a note of the places (location and
+          search radius) where we have already checked for their shows, and of
+          shows that were already listed when you turned the alert on, or
+          that we found while it could not tell you about them, so an alert
+          only tells you about new ones. Turning the alert off removes the
+          places and the notes for shows in your current results. A place stays
+          noted while the alert is on, even if you change or remove that
+          place. Any note of a show left over is removed about a week after
+          the show. Deleting your account removes all of it.
+        </li>
         <li><strong>Email and notification preferences.</strong> Whether you want the digest, alerts and push notifications.</li>
         <li>
           <strong>A push notification token</strong> (iPhone only), kept while
@@ -147,7 +160,8 @@ export default function PrivacyPage() {
         <li>
           <strong>Amazon Simple Email Service (SES)</strong>, part of AWS,
           delivers our email: sign-in links and codes, address confirmations,
-          invite emails, the digest and new-show alerts. It receives your email address and
+          invite emails, the digest, new-show alerts, notices about saved shows
+          and on-sale reminders. It receives your email address and
           the content of each message.
         </li>
         <li>
@@ -170,16 +184,20 @@ export default function PrivacyPage() {
       <ul>
         <li>Ticketmaster Discovery API (concert listings and the artist picker)</li>
         <li>MusicBrainz (for artist website resolution)</li>
-        <li>OpenStreetMap Nominatim (for venue geocoding)</li>
+        <li>
+          OpenStreetMap Nominatim (to find the cities you type and the venues we
+          list)
+        </li>
       </ul>
 
       <h2>Your choices and deletion</h2>
       <ul>
         <li>
-          Turn the weekly digest and new-show alerts on or off in Settings,
-          and push notifications in the iPhone app. The unsubscribe link in
-          any email turns off both kinds of email; messages you ask for, such
-          as sign-in links, still arrive.
+          Turn the weekly digest and alerts on or off in Settings, and push
+          notifications in the iPhone app. The alerts and push switches also
+          control notices about saved shows and on-sale reminders. The
+          unsubscribe link in any email turns off all of these emails;
+          messages you ask for, such as sign-in links, still arrive.
         </li>
         <li>
           <strong>Disconnect Spotify</strong> in Settings deletes your Spotify

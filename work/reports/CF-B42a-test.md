@@ -1,6 +1,6 @@
 # CF-B42a test report
 
-Status: FAIL (round 3, last section; round 1 was FAIL, round 2 PASS, both kept as written)
+Status: PASS (round 4, last section; rounds 1 and 3 were FAIL, round 2 PASS, all kept as written)
 Checks: scripts/test.sh (full, final tree): 866 tests passed, 2 failed (one subtest and its parent), 1 skipped,
         last line "== checks failed at: go test". It stops there, so I ran `--web` and `--config` separately:
         both ended "== partial run passed (not a full pass)".
@@ -102,3 +102,38 @@ Beyond the brief:
   so shows the fallback finds on a later night are announced as new. The spec defines coverage by Ticketmaster alone.
 - Low, by reading, older than this task (CF-30): a Spotify user with a bell on a profile artist who then picks that artist loses it.
   `mergeTargets` drops the profile entry, shows carry the `tm:` ID, and the Spotify-ID bell never matches again.
+
+## Round 4 (after fix round 3)
+
+Status: PASS
+Checks: scripts/test.sh (full, final tree): 1085 tests passed, 0 failed, 1 skipped (TestJSONLDViability), last line
+        "== all checks passed". The tree as handed over gave 1078 passed and the same last line. scripts/ios-test.sh: not needed.
+
+Fix round 3's items:
+- Merge: no conflict markers. Read against HEAD: nothing from CF-B43 to CF-B48 was removed except the notify step this task
+  replaces, which keeps the canceled rule; send locks, moves, the digest's city union and the janitor's city keys are intact.
+- Renumbered to 0036; every 0033 left outside work/ is CF-B43's; conventions say 0037. Up, down, up: TestAlertMigrationBaselines...
+- Timeout rule: TestTimedOutLookupIsNotCoveredByACompleteScan (round 3's failure) passes unchanged; resolve path:
+  TestSearchReportsATimedOutResolutionAsFailed.
+- Merge tests: the four in internal/jobs/alerts_merge_test.go. canceled_test.go gained a baseline in setup, assertions unchanged (allowed).
+- Earlier "Done when" items stand as proven above; all their tests pass, and the full run is now met.
+
+Tests added:
+- internal/jobs/alerts_merge_verify_test.go: a show found by home and a city is queued twice and sent once per channel; a replaced
+  (`superseded_by`) show reaches nobody and is not recorded, the new date is sent. Real email and push workers.
+- internal/http/pick_alerts_merge_test.go: the same rules through the real scan: a canceled Ticketmaster listing, then its
+  return; an extra city's first and next scan. The stub in picks_scan_test.go can now send a status.
+- internal/concerts/failed_targets_test.go: the scan's own deadline makes it incomplete and reports no target as failed.
+
+Would they fail if the code were wrong? Eight one-line faults, each put into a scratch copy outside the repo (since deleted),
+each caught: canceled skipped before noting; canceled queued; canceled noted on every channel; baselines ignoring the place;
+timeout as cleanup in fetch, and in resolve; the scan's deadline counted as a failure; replaced rows returned to senders.
+
+Failures: none
+Beyond the brief:
+- Low, by reading: a name resolution that times out used to make the scan incomplete, so it was retried. It is now a complete
+  scan with the artist in `failed_artists`, as a 500 already was, and a high-score artist goes on to the fallback chain. This
+  follows from the rule as briefed. If Ticketmaster stalls for a whole cold scan, the empty feed stands until it goes stale (6 h).
+- Low, confirmed: a replaced show still in a scan's results is queued on every scan and dropped by the sender. Wasted jobs only.
+- Not re-tested, out of scope by Peter's decision: the items round 3 listed.
+Notes: none

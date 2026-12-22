@@ -3,7 +3,7 @@
 Decision: `docs/decisions/0001-what-an-alert-already-knows.md`. "Alert" is the bell: a row in
 `user_subscribed_artists`. For a pick its ID is `tm:<attraction_id>`, the ID the feed's acts carry.
 
-## Tables (migration 0033)
+## Tables (migration 0036)
 
 ```
 user_alert_known     (user_id UUID FK users ON DELETE CASCADE, dedup_key TEXT, channel TEXT CHECK (email|push),
@@ -30,6 +30,9 @@ A baseline says an artist's shows at a place were searched in full, so it is wri
 - the artist is not a target and not a current pick, and has an act in what the scan found. That is an artist
   seen only through a genre listing. Shows that appear later as the listing's horizon moves are new to that
   feed, so they are announced.
+
+A failed lookup includes the Ticketmaster client's own timeout. Only the scan's own deadline or cancellation is not a
+failure of that artist: it already makes the scan incomplete.
 
 An act alone never covers a **current pick**: genre listings give acts the same `tm:` IDs but stop at a horizon, and
 a pick made while a scan runs is in what it found without having been searched.
@@ -65,6 +68,15 @@ Email is on when `instant_notify_opt_in` is set and there is an address; push wh
 failure to read or write either table announces nothing for that scan and logs the user's ID: a
 missed alert is milder than thirty wrong ones.
 
+With show status (CF-B43): a canceled show is never announced. While the channel is off or the artist has no baseline
+it is noted as known like any other, because the person could see it. Otherwise it is neither announced nor
+noted, so it is announced if it comes back. A show Ticketmaster moved to another day has a new key, and the new
+date is news: it may be announced, labelled "Rescheduled". A replaced row (`superseded_by`) is never
+announced: the sending workers drop it.
+
+With extra cities (CF-B47): each city is its own place with its own baselines, so a new city's first complete scan
+announces nothing. The sending workers keep their final unsent check inside the send lock, unchanged.
+
 Adding a **new** pick deletes any baseline held for its `tm:` ID, because the artist is about to be searched
 in full for the first time.
 
@@ -72,6 +84,7 @@ in full for the first time.
 
 - `GET /picks`: each pick gains `"alerts": true|false`. So does the pick `POST /picks` returns.
 - `POST /subscribed-artists/{id}`, `DELETE` likewise: unchanged. Used for one pick's alert.
+  The ID is decoded once, so `tm:X` and `tm%3AX` name the same artist (CF-B42d).
 - `POST /picks/alerts` `{"enabled": true}`: turns alerts on for every current pick.
   200 `{"alerts": <how many picks now have alerts>}`. All or nothing: if the 500 cap would be passed,
   409 and nothing changes. `{"enabled": false}` turns them all off. A missing `enabled` is a 400.

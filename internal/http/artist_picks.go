@@ -156,10 +156,53 @@ func (h *ArtistPicksHandler) Add(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "you have picked the maximum number of artists; remove one to add another", http.StatusConflict)
 		return
 	}
+	// Read back rather than assumed false: picking an artist already held
+	// refreshes it and keeps its bell.
+	// A failed read must not answer "alerts": false for a bell that is on. The
+	// POST is idempotent, so the client can retry.
+	has, err := db.PickHasAlert(r.Context(), h.Pool, u.ID, pick.AttractionID)
+	if err != nil {
+		slog.Error("read pick alert failed", "err", err, "user", u.ID)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	pick.Alerts = has
 	writeJSONStatus(w, http.StatusCreated, pick)
 }
 
-// Delete handles DELETE /me/picks/{attractionID}.
+type pickAlertsRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+// SetAlerts handles POST /me/picks/alerts with {"enabled": bool}: the bell for
+// every current pick at once. 409 and no change when turning on would pass
+// the subscription cap.
+func (h *ArtistPicksHandler) SetAlerts(w http.ResponseWriter, r *http.Request) {
+	u, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var req pickAlertsRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil || req.Enabled == nil {
+		http.Error(w, "enabled required", http.StatusBadRequest)
+		return
+	}
+	n, done, err := db.SetPickAlerts(r.Context(), h.Pool, u.ID, *req.Enabled, maxSubscribedArtists)
+	if err != nil {
+		slog.Error("set pick alerts failed", "err", err, "user", u.ID)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if !done {
+		http.Error(w, "you have reached the maximum number of artist subscriptions; remove one to add another", http.StatusConflict)
+		return
+	}
+	writeJSON(w, map[string]int{"alerts": n})
+}
+
+// Delete handles DELETE /me/picks/{attractionID}, with ?alerts=off to remove
+// the pick's bell too.
 func (h *ArtistPicksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	u, ok := auth.UserFromContext(r.Context())
 	if !ok {
@@ -171,7 +214,15 @@ func (h *ArtistPicksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid attraction id", http.StatusBadRequest)
 		return
 	}
-	if err := db.RemoveArtistPick(r.Context(), h.Pool, u.ID, id); err != nil {
+	remove := db.RemoveArtistPick
+	if r.URL.Query().Get("alerts") == "off" {
+		// The site and the app always ask for this: with the pick gone nothing
+		// searches for the artist, so a bell left on would promise alerts that
+		// cannot come. Without the parameter the behaviour is as before, for
+		// builds already on phones (CFI-3).
+		remove = db.RemoveArtistPickAndAlert
+	}
+	if err := remove(r.Context(), h.Pool, u.ID, id); err != nil {
 		slog.Error("remove pick failed", "err", err, "user", u.ID)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return

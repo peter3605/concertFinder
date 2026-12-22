@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -46,7 +47,16 @@ func GetUserLocation(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) 
 // the statement's snapshot, so the second EXISTS cannot see the row the first
 // one just wrote — which is why the two are OR'd rather than one being enough.
 func RecordLocationVisit(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, locationKey string, dailyCap int) (bool, error) {
-	const q = `
+	return recordLocationVisit(ctx, pool, userID, locationKey, dailyCap)
+}
+
+// queryRower is what a pool and a transaction share.
+type queryRower interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func recordLocationVisit(ctx context.Context, q queryRower, userID uuid.UUID, locationKey string, dailyCap int) (bool, error) {
+	const query = `
 WITH today AS (SELECT (now() AT TIME ZONE 'utc')::date AS d),
 inserted AS (
   INSERT INTO user_location_visits (user_id, day, location_key)
@@ -69,7 +79,7 @@ SELECT EXISTS (SELECT 1 FROM inserted)
     )
 `
 	var allowed bool
-	if err := pool.QueryRow(ctx, q, userID, locationKey, dailyCap).Scan(&allowed); err != nil {
+	if err := q.QueryRow(ctx, query, userID, locationKey, dailyCap).Scan(&allowed); err != nil {
 		return false, err
 	}
 	return allowed, nil

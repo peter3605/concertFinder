@@ -93,7 +93,7 @@ func (f *cachedFeed) show(status string, asOf time.Time) concerts.Concert {
 
 func (f *cachedFeed) scan(v *viewer, cs ...concerts.Concert) {
 	f.t.Helper()
-	if err := jobs.PersistScanResults(context.Background(), f.pool, v.userID, f.loc, cs, true, nil); err != nil {
+	if err := jobs.PersistScanResults(context.Background(), f.pool, v.userID, f.loc, jobs.FallbackLocation(f.loc), false, cs, true, nil); err != nil {
 		f.t.Fatal(err)
 	}
 }

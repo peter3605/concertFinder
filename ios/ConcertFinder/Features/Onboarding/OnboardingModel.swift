@@ -47,6 +47,17 @@ final class OnboardingModel {
     }
 
     private(set) var phase: Phase = .unknown
+    /// The picks step's one switch (CF-B42). Off until the person turns it on.
+    var alertsOn = false
+    private(set) var isFinishing = false
+    /// Alerts are on with nowhere to send them: ask before the feed.
+    private(set) var isAskingHowToTell = false
+    /// Something the feed says once after onboarding, until dismissed.
+    var feedNotice: String?
+    /// Raised by `reset()`; see `PicksModel.generation`.
+    private var generation = 0
+
+    static let alertsFailedMessage = "Alerts couldn't be turned on. You can try again in Settings."
 
     private let api: APIClient
     private let picks: PicksModel
@@ -102,6 +113,8 @@ final class OnboardingModel {
             hasLocation: location.map { !$0.usesFallback } ?? true,
             pickCount: picks.total
         )
+        alertsOn = false
+        isAskingHowToTell = false
         phase = steps.isEmpty ? .done : .active(steps: steps, index: 0)
     }
 
@@ -133,7 +146,51 @@ final class OnboardingModel {
         phase = index + 1 < steps.count ? .active(steps: steps, index: index + 1) : .done
     }
 
+    // MARK: - Picks step
+
+    var canFinishPicks: Bool { picks.total > 0 && !picks.isChangingArtists && !isFinishing }
+
+    /// "Show my concerts". Nothing is sent unless the switch is on and
+    /// visible, and a failure does not hold the person here.
+    /// `needsAlertChannel` is read after the request, from the profile as it
+    /// is then.
+    func finishPicks(needsAlertChannel: () -> Bool) async {
+        guard canFinishPicks else { return }
+        guard alertsOn, picks.supportsAlerts else {
+            advance()
+            return
+        }
+        let sent = generation
+        isFinishing = true
+        picks.artistsLocked = true
+        var failed = false
+        do {
+            try await api.setPickAlerts(enabled: true)
+        } catch {
+            failed = true
+        }
+        guard sent == generation else { return }
+        isFinishing = false
+        picks.artistsLocked = false
+        if failed {
+            feedNotice = Self.alertsFailedMessage
+            advance()
+            return
+        }
+        picks.alertsTurnedOnForAll()
+        if needsAlertChannel() {
+            isAskingHowToTell = true
+        } else {
+            advance()
+        }
+    }
+
     func reset() {
+        generation += 1
+        alertsOn = false
+        isFinishing = false
+        isAskingHowToTell = false
+        feedNotice = nil
         phase = .unknown
     }
 }

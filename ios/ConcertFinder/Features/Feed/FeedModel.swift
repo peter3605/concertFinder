@@ -90,6 +90,9 @@ final class FeedModel {
     /// Raised when a feed read answers `needs_picks`. A closure for the same
     /// reason LocationModel's is: this model knows nothing about onboarding.
     var onNeedsPicks: (@MainActor () -> Void)?
+    /// A save or unsave the server accepted. The container re-reads the Saved
+    /// list on it, which is what keeps the widget's file current (CF-B46).
+    var onSavesChanged: (@MainActor () -> Void)?
     /// The last response said there is nothing to scan. No scan was queued,
     /// so nothing will ever arrive by polling.
     private(set) var needsPicks = false
@@ -97,8 +100,45 @@ final class FeedModel {
     /// ("2006-01-02"); nil when nothing was cut.
     private(set) var genreHorizon: String?
 
+    // MARK: Other cities (CF-B47)
+
+    /// The account's extra cities, empty for an account that may not have any
+    /// (every Spotify account) and until `loadCities` has answered. Nothing
+    /// city-related is sent while this is empty, so the requests are exactly
+    /// the ones builds before cities made.
+    private(set) var cities: [City] = []
+    /// What the feed shows. Meaningful only while `cities` is not empty.
+    private(set) var citySelection: CitySelection = .all
+    /// Each city's own state from the last read. Recorded for tests and parity
+    /// with the site; the app applies every poll, so nothing is skipped on it.
+    private(set) var cityStates: [FeedCity] = []
+    /// `ConcertsResponse.stamp` of the last feed applied (tests and parity with
+    /// the site; no poll is skipped on it).
+    private(set) var lastStamp: String?
+    /// Whether the signed-in account has Spotify; cities are for accounts
+    /// without, and a Spotify account makes no `/me/cities` request at all.
+    /// The default asks nothing: the container sets the real answer.
+    var hasSpotify: () -> Bool = { true }
+    /// Bumped by `reset()`, so an answer that lands after sign-out is dropped
+    /// instead of repopulating a screen for the next account.
+    private var sessionGeneration = 0
+
+    /// The selection the requests carry; nil without cities.
+    var requestSelection: CitySelection? { cities.isEmpty ? nil : citySelection }
+    var showsCityPicker: Bool { !cities.isEmpty }
+    /// "Home" has no name of its own in the feed, so the picker names it by
+    /// the saved city when there is one.
+    var homeLabel: String {
+        if let origin = searchOrigin, !origin.usesFallback, let name = origin.displayName, !name.isEmpty {
+            return name
+        }
+        return "Home"
+    }
+
     private let api: APIClient
     private var pollTask: Task<Void, Never>?
+    /// Which loop `pollTask` is, so a loop that ends by itself clears only its own.
+    private var pollLoopID = 0
     /// Fires once, at `retryAfter`. See `setRetryAfter` for why a guard
     /// built on a bare `Date()` comparison needs one.
     private var throttleTask: Task<Void, Never>?
@@ -248,15 +288,104 @@ final class FeedModel {
     /// Renders the cached snapshot immediately so a cold launch shows content
     /// rather than a spinner, then goes to the network.
     func start() async {
-        if events.isEmpty, let cached = await SnapshotCache.shared.load() {
-            apply(cached)
-        }
+        await restoreFromDisk()
         // Before `load()`, not after. The feed read is what enqueues the
         // scan, so asking whether the user has a location of their own has to
         // happen while the answer can still stop one — see
         // `isAwaitingLocation`.
         await refreshLocationState()
+        // Before the feed, for the same reason: what the request carries
+        // depends on it. A failure leaves the plain home-only request.
+        await loadCities()
+        // The first look was for the plain request; an account with cities
+        // has its own entry, filed under its selection.
+        if requestSelection != nil { await restoreFromDisk() }
         guard !isAwaitingLocation else { return }
+        await load()
+    }
+
+    private func restoreFromDisk() async {
+        let selection = requestSelection
+        guard events.isEmpty, let cached = await SnapshotCache.shared.load(selection: selection) else { return }
+        guard events.isEmpty, selection == requestSelection else { return }
+        apply(cached)
+    }
+
+    // MARK: Other cities
+
+    /// Reads the account's extra cities. Nothing is requested for a Spotify
+    /// account. A failed read keeps what is known.
+    func loadCities() async {
+        guard !hasSpotify() else { return }
+        let generation = sessionGeneration
+        guard let info = try? await api.cities() else { return }
+        guard generation == sessionGeneration else { return }
+        applyCities(info.available ? info.list : [])
+    }
+
+    /// Fixes the choice after the list changed: a city that is gone, or no
+    /// cities at all, goes back to All. What the requests carry can change
+    /// with the choice staying put (the first city added, or the last removed
+    /// while on All, moves between plain and `cities=all`), so it is the
+    /// request's selection that decides whether to drop the old read.
+    private func applyCities(_ list: [City]) {
+        let before = requestSelection
+        cities = list
+        if list.isEmpty {
+            citySelection = .all
+        } else if case .city(let id) = citySelection, !list.contains(where: { $0.id == id }) {
+            citySelection = .all
+        }
+        if requestSelection != before { abandonSelection() }
+    }
+
+    /// Moves the picker's choice, by the user or because its city is gone.
+    private func changeSelection(to selection: CitySelection) {
+        guard selection != citySelection else { return }
+        citySelection = selection
+        abandonSelection()
+    }
+
+    /// What every change of `requestSelection` does, `reset()` aside. It stops
+    /// the poll first, so no loop started for the old selection can still be in
+    /// `pollTask` when the read for the new one asks to start its own, in
+    /// whichever order the two answer.
+    private func abandonSelection() {
+        stopPolling()
+        clearForSelectionChange()
+    }
+
+    private func clearForSelectionChange() {
+        events = []
+        facets = .empty
+        cityStates = []
+        lastStamp = nil
+        genreHorizon = nil
+    }
+
+    /// The picker.
+    func select(_ selection: CitySelection) async {
+        guard !cities.isEmpty, selection != citySelection else { return }
+        changeSelection(to: selection)
+        await load()
+    }
+
+    /// The location screen added or removed a city.
+    func citiesDidChange(_ list: [City]) async {
+        applyCities(list)
+        await load()
+    }
+
+    /// The chosen city answered 404: it was removed elsewhere. Back to All,
+    /// with the list read again, and no error shown. Only for a specific
+    /// city, so All (which cannot 404) never loops here.
+    private func cityGone(_ gone: CitySelection) async {
+        guard citySelection == gone else { return }
+        changeSelection(to: .all)
+        let generation = sessionGeneration
+        await loadCities()
+        // This can run in a task sign-out does not cancel (see `read`).
+        guard generation == sessionGeneration else { return }
         await load()
     }
 
@@ -271,13 +400,27 @@ final class FeedModel {
     }
 
     func load() async {
+        await read()
+    }
+
+    /// `load`, saying whether the answer was applied: false for a failure, a
+    /// cancellation and an answer dropped because it was stale.
+    @discardableResult
+    private func read() async -> Bool {
+        var answered = false
         isLoading = events.isEmpty
         let sentAt = Date()
+        let selection = requestSelection
+        let generation = sessionGeneration
         do {
-            let response = try await api.concerts(filters: filters)
+            let response = try await api.concerts(filters: filters, selection: selection)
+            // Another city was chosen, or the session ended, while this was in
+            // flight: it answers a question nobody is asking now.
+            guard generation == sessionGeneration, selection == requestSelection else { return false }
             apply(response)
+            answered = true
             readAt = sentAt
-            await SnapshotCache.shared.store(response)
+            await SnapshotCache.shared.store(response, selection: selection)
             markFirstRunCompleteIfSettled(response)
             offerPushPromptIfEarned(response)
             error = nil
@@ -288,6 +431,15 @@ final class FeedModel {
             // failure to load anything: setting `error` here put "we couldn't
             // load your concerts" over a feed the user had simply navigated
             // away from, and stopped the poll that was tracking a live scan.
+        } catch APIError.server(let status, _) where status == 404 && selection?.isSpecificCity == true {
+            // In a task of its own, as the poll does: on pull-to-refresh,
+            // emptying the list removes the view being pulled, and if that
+            // cancels the caller these reads must still be made.
+            if let selection { await Task { await self.cityGone(selection) }.value }
+        } catch where generation != sessionGeneration || selection != requestSelection {
+            // Another city was chosen, or the session ended: this failure
+            // belongs to a question nobody is asking, and must not stop the
+            // poll or set the error of the one that is.
         } catch let apiError as APIError {
             // A transient failure over cached content is a banner, not an
             // error screen: replacing already-loaded data with an error is
@@ -302,6 +454,7 @@ final class FeedModel {
             stopPolling()
         }
         isLoading = false
+        return answered
     }
 
     /// Whether asking for a rescan can currently do anything.
@@ -324,13 +477,16 @@ final class FeedModel {
     /// and it is what a pull actually means.
     func requestRescan() async {
         guard !isRescanning else { return }
+        let selection = requestSelection
         isRescanning = true
         rescanRefusal = nil
         defer { isRescanning = false }
         do {
-            try await api.refreshConcerts()
+            try await api.refreshConcerts(selection: selection)
             error = nil
             await load()
+        } catch APIError.server(let status, _) where status == 404 && selection?.isSpecificCity == true {
+            if let selection { await cityGone(selection) }
         } catch APIError.throttled(let until, let reason) {
             // Expected, not exceptional. Kept out of `error` so the feed does
             // not present a refusal to spend quota as a failure to load.
@@ -421,8 +577,14 @@ final class FeedModel {
     /// status notice is about a change since the feed was loaded and the key
     /// does not change with it; the screen reads through the lists and
     /// updates. A failed reload leaves the loaded copy. A show the feed does
-    /// not hold is looked for after the reload, then in Saved, before the
-    /// banner is believed.
+    /// not hold is looked for after the reload, then in All, then in Saved,
+    /// before the banner is believed.
+    ///
+    /// An account with extra cities (CF-B47) is alerted about shows in any of
+    /// them. So the cities are read first if they are not known yet (a tap that
+    /// launches the app gets here before `start()` has them), and a show absent
+    /// from Home or from one city moves the picker to All. Only after a reload
+    /// that answered: offline, that would empty the screen for nothing.
     func openEvent(withKey key: String, saved: SavedModel? = nil) async {
         // A newer tap, or a sign-out, ends this one. The counter rather than
         // `Task.isCancelled` alone because `reset()` can run before SwiftUI
@@ -444,18 +606,39 @@ final class FeedModel {
         // waiting on the network with nothing on screen.
         let heldAtOnce = push(eventWithKey: key)
         if heldAtOnce { tapOpenedDepth = path.count }
-        await load()
+        // Without the cities the read below asks about home only. Nothing is
+        // sent for a Spotify account.
+        if cities.isEmpty {
+            await loadCities()
+            if superseded() { return }
+        }
+        let asked = requestSelection
+        var answered = await read()
         if superseded() { return }
+        func holdsKey() -> Bool { events.contains { $0.eventKey == key } }
+        // `start()` runs beside this. If the selection moved while the read was
+        // out, its answer was dropped or cleared, so the absence means nothing.
+        if !holdsKey(), requestSelection != asked {
+            answered = await read()
+            if superseded() { return }
+        }
         if heldAtOnce {
             // The reload dropped it from the feed: Saved may still hold it,
             // and the screen falls back to whichever list does. No banner,
             // the show is already open.
-            if !events.contains(where: { $0.eventKey == key }), let saved {
+            if !holdsKey(), let saved {
                 await saved.load()
             }
             return
         }
         if push(eventWithKey: key) { return }
+        // It may be another city's show, which only All is sure to hold.
+        if answered, let selection = requestSelection, selection != .all {
+            changeSelection(to: .all)
+            await load()
+            if superseded() { return }
+            if push(eventWithKey: key) { return }
+        }
         if let saved {
             await saved.load()
             if superseded() { return }
@@ -487,6 +670,11 @@ final class FeedModel {
     /// poll task keeps fetching against a token that no longer exists.
     func reset() {
         stopPolling()
+        sessionGeneration += 1
+        cities = []
+        citySelection = .all
+        cityStates = []
+        lastStamp = nil
         // Ends any tap still being opened; see `openEvent`. Before SwiftUI
         // has cancelled its task, which it may do after this runs.
         openGeneration += 1
@@ -533,6 +721,8 @@ final class FeedModel {
         setRetryAfter(response.retryAfter)
         isRefreshing = response.refreshing
         genreHorizon = response.genreHorizon
+        cityStates = response.cities ?? []
+        lastStamp = response.stamp
         let needed = response.requiresPicks
         needsPicks = needed
         if needed { onNeedsPicks?() }
@@ -565,29 +755,44 @@ final class FeedModel {
     private func startPollingIfNeeded() {
         guard pollTask == nil else { return }
         pollCount = 0
+        pollLoopID += 1
+        let id = pollLoopID
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.pollInterval)
                 guard let self, !Task.isCancelled else { return }
                 let shouldContinue = await self.pollOnce()
-                if !shouldContinue { return }
+                if !shouldContinue {
+                    // Whatever made the loop end (a stale answer, a failure),
+                    // a finished loop must not stay in `pollTask`: that makes
+                    // every later start a no-op and the feed is never polled again.
+                    self.pollLoopEnded(id)
+                    return
+                }
             }
         }
     }
 
+    private func pollLoopEnded(_ id: Int) {
+        if pollLoopID == id { pollTask = nil }
+    }
+
     /// One poll. Returns whether to keep going.
-    private func pollOnce() async -> Bool {
+    func pollOnce() async -> Bool {
         pollCount += 1
         guard pollCount <= Self.maxPolls else {
             stopPolling()
             return false
         }
         let sentAt = Date()
+        let selection = requestSelection
+        let generation = sessionGeneration
         do {
-            let response = try await api.concerts(filters: filters)
+            let response = try await api.concerts(filters: filters, selection: selection)
+            guard generation == sessionGeneration, selection == requestSelection else { return false }
             apply(response)
             readAt = sentAt
-            await SnapshotCache.shared.store(response)
+            await SnapshotCache.shared.store(response, selection: selection)
             markFirstRunCompleteIfSettled(response)
             offerPushPromptIfEarned(response)
             if !response.refreshing {
@@ -596,6 +801,16 @@ final class FeedModel {
             }
             return true
         } catch {
+            // Stopped, or answering for a choice that has moved: end quietly.
+            // This must not touch `pollTask`, which may be the next loop's.
+            guard !Task.isCancelled, generation == sessionGeneration, selection == requestSelection else { return false }
+            if case APIError.server(404, _) = error, let selection, selection.isSpecificCity {
+                // Removed elsewhere. A separate task: this one is the poll, and
+                // stopping it cancels whatever it awaits next.
+                stopPolling()
+                Task { await self.cityGone(selection) }
+                return false
+            }
             // A transient error must not kill the loop or replace loaded
             // data with an error screen — the scan is probably still running.
             if let apiError = error as? APIError, apiError.isTransient {
@@ -639,6 +854,7 @@ final class FeedModel {
             } else {
                 try await api.unsave(dedupKey: act.dedupKey)
             }
+            onSavesChanged?()
         } catch {
             setSaved(!target, for: act.dedupKey)
             self.error = error as? APIError ?? .unknown(error.localizedDescription)
@@ -671,7 +887,7 @@ final class FeedModel {
         }
     }
 
-    private func setSubscribed(_ subscribed: Bool, forArtist artistID: String) {
+    func setSubscribed(_ subscribed: Bool, forArtist artistID: String) {
         for i in events.indices {
             for j in events[i].acts.indices where events[i].acts[j].artist.id == artistID {
                 events[i].acts[j].subscribed = subscribed

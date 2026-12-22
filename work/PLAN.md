@@ -42,13 +42,17 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| CF-B42a | Alerts for picks: server, and what counts as already known | | blocked |
-| CF-B42b | Alerts for picks: site | CF-B42a | todo |
-| CF-B42c | Alerts for picks: app | CF-B42a | todo |
+| CF-B42a | Alerts for picks: server, and what counts as already known | | done |
+| CF-B42b | Alerts for picks: site | CF-B42a | done |
+| CF-B42d | Card and /subscribe bells for picks store the wrong ID; onboarding race | CF-B42b | done |
+| CF-B42c | Alerts for picks: app | CF-B42a | done |
 | CF-B43a | Show status and notices: server and email | | done |
 | CF-B43b | Show status: site, and server cleanup | CF-B43a | done |
 | CF-B43c | Show status: app | CF-B43a | done |
-| CF-B44 | Tell people when tickets go on sale | CF-B42a, CF-B43a | todo |
+| CF-B44a | On-sale times: decode, store, serve | CF-B43a | done |
+| CF-B44b | On-sale reminders: sweep, email, push, setting | CF-B42a, CF-B44a | done |
+| CF-B44c | On-sale line: site | CF-B44a | done |
+| CF-B44d | On-sale line: app | CF-B44a | done |
 | CF-B45a | Share a show: server page and site | CF-B38b, CF-B43a | done |
 | CF-B45b | Share a show: app | CF-B45a | done |
 
@@ -56,9 +60,19 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| CF-B46 | Add an iOS widget for the next saved show | CF-B43c | todo |
-| CF-B47 | Let an account follow more than one city | | todo |
-| CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | todo |
+| CF-B46 | Add an iOS widget for the next saved show | CF-B43c | done |
+| CF-B46b | Widget tests wait for what they assert (three sleeps, `CF-B46-review.md` round 3) | CF-B46 | done |
+| CF-B43d | Two iOS test races: the deep-link test that fails on CI and locally, and the widget expiry tests' wait | CF-B46b | done |
+| CF-B47a | More than one city: storage, routes, nightly scans, digest, send lock, janitor | | done |
+| CF-B47b | More than one city: the feed and refresh across cities | CF-B47a | done |
+| CF-B47c | More than one city: site | CF-B47b | done |
+| CF-B47d | More than one city: iOS | CF-B47b | done |
+| CF-B48 | Prepare the iOS 1.3.0 release | every Phase B and C task `done` or `blocked` | done |
+| CF-B48b | 1.3.0 store text, review notes and privacy text for whatever passed after CF-B48 | CF-B42c, CF-B44b, CF-B44d, CF-B47d | done |
+| CF-B48c | 1.3.0 store, review and privacy text: extra cities in the app (only if CF-B47d passes) | CF-B47d | done |
+| CF-B49 | A removed city's scan no longer writes its show list back (server; before 1.3.0) | CF-B47a | done |
+| CF-B51 | The Songkick migration test gets its own database | | done |
+| CF-B50 | A scan running during a Spotify disconnect writes nothing Spotify-derived back (server; before 1.3.0) | CF-B49 | done |
 
 ## Merging in pieces
 

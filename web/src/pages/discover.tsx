@@ -71,7 +71,7 @@ export default function DiscoverSection() {
           genres, and see shows in your own city.
         </p>
       </div>
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {events.slice(0, MAX_EVENTS).map((e) => (
           <EventCard key={e.event_key} event={e} />
         ))}

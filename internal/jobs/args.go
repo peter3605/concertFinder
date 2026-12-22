@@ -6,6 +6,11 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
+// MaxWorkers is MaxWorkers of River's default queue. It is here so that the
+// DB_MAX_CONNS warning in main.go and the send lock's pool test read the same
+// number: each send holds two pooled connections (db.WithSendLock).
+const MaxWorkers = 5
+
 // RefreshAffinityArgs recomputes one user's affinity profile out-of-band.
 type RefreshAffinityArgs struct {
 	UserID uuid.UUID `json:"user_id"`
@@ -224,6 +229,24 @@ func (SendShowNoticeArgs) Kind() string { return "send_show_notice" }
 // non-terminal state, so two sweeps in a row queue one send. Terminal states stay
 // out, so a finished job does not block the notice owed next week.
 func (SendShowNoticeArgs) InsertOpts() river.InsertOpts {
+	return noticeInsertOpts()
+}
+
+// SendOnSaleReminderArgs sends one person's owed on-sale reminders on one
+// channel as one message (CF-B44b). It names no shows, like SendShowNoticeArgs.
+type SendOnSaleReminderArgs struct {
+	UserID  uuid.UUID `json:"user_id"`
+	Channel string    `json:"channel"` // "email" | "push"
+}
+
+func (SendOnSaleReminderArgs) Kind() string { return "send_on_sale_reminder" }
+
+// InsertOpts: see SendShowNoticeArgs.InsertOpts.
+func (SendOnSaleReminderArgs) InsertOpts() river.InsertOpts {
+	return noticeInsertOpts()
+}
+
+func noticeInsertOpts() river.InsertOpts {
 	return river.InsertOpts{
 		MaxAttempts: EmailMaxAttempts,
 		UniqueOpts: river.UniqueOpts{

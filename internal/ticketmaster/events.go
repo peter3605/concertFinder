@@ -65,6 +65,93 @@ type Event struct {
 	// cached blob has to read as old as its row, not as old as its first
 	// decode.
 	AsOf time.Time `json:"-"`
+	// PublicStart is when tickets go on sale to the public (UTC), zero when
+	// Ticketmaster does not say or says it is to be determined; Presales are
+	// the sales that come before it, as reported; Timezone is dates.timezone
+	// (CF-B44). All omitted when empty, so a listing cached before they
+	// existed decodes as unknown.
+	PublicStart time.Time `json:",omitzero"`
+	Presales    []Presale `json:",omitempty"`
+	Timezone    string    `json:",omitempty"`
+}
+
+// Presale is one of sales.presales. Its description and url are deliberately
+// never decoded: that is where presale codes live (CF-B44).
+type Presale struct {
+	Name  string    `json:",omitempty"`
+	Start time.Time `json:",omitzero"`
+	End   time.Time `json:",omitzero"`
+}
+
+// maxPresaleName is how many characters of a presale's name are kept.
+const maxPresaleName = 80
+
+// presaleName is a presale's name as it may be shown: trimmed and cut, and
+// dropped altogether when it could be carrying a code or a password.
+func presaleName(s string) string {
+	s = strings.TrimSpace(s)
+	lower := strings.ToLower(s)
+	if strings.Contains(lower, "code") || strings.Contains(lower, "password") {
+		return ""
+	}
+	if r := []rune(s); len(r) > maxPresaleName {
+		s = strings.TrimSpace(string(r[:maxPresaleName]))
+	}
+	return s
+}
+
+// saleTime parses a sales time as UTC. A time that is missing, is not RFC 3339
+// or falls before 2000 (a placeholder) is unknown: the zero time.
+func saleTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil || t.UTC().Year() < 2000 {
+		return time.Time{}
+	}
+	return t.UTC()
+}
+
+// decodeSales reads an event's sales object (CF-B44). Whatever is not of the
+// documented type or shape, at any level, reads as unknown: no error, and the
+// rest of the event is unaffected. A startTBD or startTBA that is not a boolean
+// leaves the public start unknown, since it may have meant "to be determined".
+// A presale that cannot be read is left out. A presale's description and url
+// are never decoded (see Presale).
+func decodeSales(raw json.RawMessage) (publicStart time.Time, presales []Presale) {
+	var sales struct {
+		Public   json.RawMessage `json:"public"`
+		Presales json.RawMessage `json:"presales"`
+	}
+	if json.Unmarshal(raw, &sales) != nil {
+		return time.Time{}, nil
+	}
+	var pub struct {
+		StartDateTime string `json:"startDateTime"`
+		StartTBD      bool   `json:"startTBD"`
+		StartTBA      bool   `json:"startTBA"`
+	}
+	if json.Unmarshal(sales.Public, &pub) == nil && !pub.StartTBD && !pub.StartTBA {
+		publicStart = saleTime(pub.StartDateTime)
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(sales.Presales, &list) != nil {
+		return publicStart, nil
+	}
+	for _, item := range list {
+		var ps struct {
+			Name          string `json:"name"`
+			StartDateTime string `json:"startDateTime"`
+			EndDateTime   string `json:"endDateTime"`
+		}
+		if json.Unmarshal(item, &ps) != nil {
+			continue
+		}
+		presales = append(presales, Presale{
+			Name:  presaleName(ps.Name),
+			Start: saleTime(ps.StartDateTime),
+			End:   saleTime(ps.EndDateTime),
+		})
+	}
+	return publicStart, presales
 }
 
 // StatusRead reports whether the listing's status is a fact Ticketmaster gave:
@@ -138,6 +225,9 @@ type eventsResp struct {
 					Code string `json:"code"`
 				} `json:"status"`
 			} `json:"dates"`
+			// Sales is when tickets go on sale, read on its own by decodeSales:
+			// a shape we did not expect there must not fail the whole page.
+			Sales           json.RawMessage `json:"sales"`
 			Classifications []struct {
 				Primary bool `json:"primary"`
 				Genre   struct {
@@ -419,7 +509,11 @@ func decodeEvents(resp eventsResp) []Event {
 				genre = g
 			}
 		}
+		publicStart, presales := decodeSales(e.Sales)
 		events = append(events, Event{
+			PublicStart: publicStart,
+			Presales:    presales,
+			Timezone:    e.Dates.Timezone,
 			Lineup:      lineup,
 			IsFestival:  isFestival,
 			ID:          e.ID,

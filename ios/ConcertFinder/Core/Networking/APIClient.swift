@@ -136,7 +136,7 @@ actor APIClient {
 
     /// Runs a request and maps every failure onto APIError.
     @discardableResult
-    private func perform(_ request: URLRequest) async throws -> Data {
+    private func perform(_ request: URLRequest, retryAfterFromHeader: Bool = false) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
@@ -187,7 +187,14 @@ actor APIClient {
 
         case 429:
             let throttled = try? Self.decoder.decode(RefreshThrottled.self, from: data)
-            throw APIError.throttled(retryAfter: throttled?.retryAfter, reason: throttled?.reason)
+            var until = throttled?.retryAfter
+            // The location routes answer a plain-text 429 and say when it lifts
+            // in the header only (CF-B47).
+            if until == nil, retryAfterFromHeader,
+               let seconds = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init), seconds > 0 {
+                until = Date().addingTimeInterval(seconds)
+            }
+            throw APIError.throttled(retryAfter: until, reason: throttled?.reason)
 
         default:
             throw APIError.server(status: http.statusCode, message: Self.serverMessage(data))
@@ -408,14 +415,58 @@ actor APIClient {
 
     // MARK: - Feed
 
-    func concerts(filters: Filters) async throws -> ConcertsResponse {
-        try await get("api/me/concerts", query: filters.queryItems, as: ConcertsResponse.self)
+    /// `selection` is nil for an account with no extra cities, which asks
+    /// exactly what builds before cities did (CF-B47).
+    func concerts(filters: Filters, selection: CitySelection? = nil) async throws -> ConcertsResponse {
+        try await get(
+            "api/me/concerts",
+            query: filters.queryItems + (selection.map { [$0.queryItem] } ?? []),
+            as: ConcertsResponse.self
+        )
     }
 
     /// Manual refresh. Throws `.throttled` with the instant it lifts when the
     /// server refuses — a manual tap must never bypass the quota guard.
-    func refreshConcerts() async throws {
-        _ = try await perform(try await makeRequest("POST", "api/me/concerts/refresh"))
+    func refreshConcerts(selection: CitySelection? = nil) async throws {
+        _ = try await perform(try await makeRequest(
+            "POST", "api/me/concerts/refresh",
+            query: selection.map { [$0.queryItem] } ?? []
+        ))
+    }
+
+    // MARK: - Other cities
+
+    func cities() async throws -> CitiesResponse {
+        try await get("api/me/cities", as: CitiesResponse.self)
+    }
+
+    func addCity(query: String, radius: Int) async throws -> City {
+        struct Body: Encodable, Sendable {
+            let query: String
+            let radiusMiles: Int
+        }
+        let request = try await makeRequest(
+            "POST", "api/me/cities", body: Body(query: query, radiusMiles: radius)
+        )
+        return try decode(City.self, from: try await perform(request, retryAfterFromHeader: true))
+    }
+
+    func addCity(lat: Double, lng: Double, radius: Int, label: String? = nil) async throws -> City {
+        struct Body: Encodable, Sendable {
+            let latitude: Double
+            let longitude: Double
+            let radiusMiles: Int
+            let label: String?
+        }
+        let request = try await makeRequest(
+            "POST", "api/me/cities",
+            body: Body(latitude: lat, longitude: lng, radiusMiles: radius, label: label)
+        )
+        return try decode(City.self, from: try await perform(request, retryAfterFromHeader: true))
+    }
+
+    func deleteCity(id: String) async throws {
+        _ = try await perform(try await makeRequest("DELETE", "api/me/cities/\(Self.pathSegment(id))"))
     }
 
     // MARK: - Saved
@@ -480,8 +531,20 @@ actor APIClient {
         return try decode(ArtistPick.self, from: data)
     }
 
+    /// Always with `alerts=off` (CF-B42): nothing searches for an artist who
+    /// is no longer picked, so a bell left on would promise alerts that cannot
+    /// come.
     func removePick(attractionID: String) async throws {
-        _ = try await perform(try await makeRequest("DELETE", "api/me/picks/\(Self.pathSegment(attractionID))"))
+        _ = try await perform(try await makeRequest(
+            "DELETE", "api/me/picks/\(Self.pathSegment(attractionID))",
+            query: [URLQueryItem(name: "alerts", value: "off")]
+        ))
+    }
+
+    /// Turns alerts on, or off, for every current pick.
+    func setPickAlerts(enabled: Bool) async throws {
+        struct Body: Encodable, Sendable { let enabled: Bool }
+        _ = try await perform(try await makeRequest("POST", "api/me/picks/alerts", body: Body(enabled: enabled)))
     }
 
     func genrePicks() async throws -> GenrePicksResponse {

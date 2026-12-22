@@ -21,8 +21,10 @@ final class StubURLProtocol: URLProtocol {
         /// Seconds to wait before answering, for a test that needs a request
         /// genuinely in flight.
         let delay: TimeInterval
+        let headers: [String: String]
 
-        init(status: Int, json: String = "", delay: TimeInterval = 0) {
+        init(status: Int, json: String = "", delay: TimeInterval = 0, headers: [String: String] = [:]) {
+            self.headers = headers
             self.status = status
             self.body = Data(json.utf8)
             self.delay = delay
@@ -31,13 +33,21 @@ final class StubURLProtocol: URLProtocol {
 
     nonisolated(unsafe) static var routes: [String: Route] = [:]
 
+    /// Answers used once, in order, ahead of `routes`, for a test whose second
+    /// request to a path must differ from its first (CF-B47: a 404, then a 200).
+    nonisolated(unsafe) static var sequences: [String: [Route]] = [:]
+
     /// Every request this stub answered, in order, with its body. A test that
     /// asserts on what was *sent* resets this first.
     struct Recorded: Sendable {
         let method: String
         let path: String
+        /// The raw query string, "" when there is none.
+        let query: String
         let body: Data?
         let authorization: String?
+        /// The path as sent, percent-encoding and all, with any query.
+        let target: String
     }
 
     nonisolated(unsafe) static var recorded: [Recorded] = []
@@ -86,18 +96,29 @@ final class StubURLProtocol: URLProtocol {
         let url = request.url ?? URL(string: "https://stub.invalid")!
         // An unrouted path answers 500 rather than hanging: a test that
         // forgot a route should fail, not time out.
-        let route = Self.routes[url.path] ?? Route(status: 500)
+        // "METHOD /path" wins over "/path", for a route that answers a GET and
+        // a POST differently (CF-B47: /me/cities).
+        // "/path?query" wins over both, for a read whose answer depends on
+        // what it asks (CF-B47: the home feed and the `cities=all` one).
+        var route = url.query.flatMap { Self.routes["\(url.path)?\($0)"] }
+            ?? Self.routes["\(request.httpMethod ?? "GET") \(url.path)"] ?? Self.routes[url.path] ?? Route(status: 500)
+        if var queued = Self.sequences[url.path], !queued.isEmpty {
+            route = queued.removeFirst()
+            Self.sequences[url.path] = queued
+        }
         Self.recorded.append(Recorded(
             method: request.httpMethod ?? "GET",
             path: url.path,
+            query: url.query ?? "",
             body: Self.bodyData(of: request),
-            authorization: request.value(forHTTPHeaderField: "Authorization")
+            authorization: request.value(forHTTPHeaderField: "Authorization"),
+            target: url.path(percentEncoded: true) + (url.query().map { "?\($0)" } ?? "")
         ))
         let response = HTTPURLResponse(
             url: url,
             statusCode: route.status,
             httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/json"]
+            headerFields: ["Content-Type": "application/json"].merging(route.headers) { _, new in new }
         )!
         nonisolated(unsafe) let me = self
         let answer = {
@@ -293,6 +314,7 @@ struct SessionLifecycleTests {
 
         let feed = FeedModel(api: api)
         let saved = SavedModel(api: api)
+        saved.widget = RecordingWidget()  // an open gate, as in a signed-in session (CF-B46)
         let artists = ArtistsModel(api: api)
         let location = LocationModel(api: api)
 
@@ -598,6 +620,7 @@ struct SessionLifecycleTests {
         StubURLProtocol.routes["/api/me/saved-concerts"] = .init(status: 200, json: savedOnlyJSON)
         let feed = FeedModel(api: StubURLProtocol.makeClient(tokens: StubTokenStore()))
         let saved = SavedModel(api: StubURLProtocol.makeClient(tokens: StubTokenStore()))
+        saved.widget = RecordingWidget()  // an open gate, as in a signed-in session (CF-B46)
         await feed.load()
         await saved.load()
         return (feed, saved)
@@ -793,6 +816,7 @@ struct SessionLifecycleTests {
         let api = StubURLProtocol.makeClient(tokens: StubTokenStore())
         let feed = FeedModel(api: api)
         let saved = SavedModel(api: api)
+        saved.widget = RecordingWidget()  // an open gate, as in a signed-in session (CF-B46)
         await feed.load()
         await saved.load()
         return (feed, saved, api)
@@ -1224,6 +1248,10 @@ struct SessionLifecycleTests {
     /// the tabs are. It is opened once, and the tabs coming back do not open
     /// it again. Nothing can load here, so "opened" shows as the banner.
     @Test @MainActor func aKeySetBeforeTheTabsAppearIsOpenedOnce() async throws {
+        // The feed starts from the snapshot on disk, which every test that loads
+        // a feed writes and some leave behind. With `evt-1` in it the show is
+        // held, opens at once and no banner is raised.
+        await SnapshotCache.shared.clear()
         let container = try Self.offlineContainer()
         container.pendingEventKey = "evt-1"
 
@@ -1380,6 +1408,7 @@ struct SessionLifecycleTests {
         let api = StubURLProtocol.makeClient(tokens: StubTokenStore())
         let feed = FeedModel(api: api)
         let saved = SavedModel(api: api)
+        saved.widget = RecordingWidget()  // an open gate, as in a signed-in session (CF-B46)
         await saved.load()
         await feed.start()
         await SnapshotCache.shared.clear()

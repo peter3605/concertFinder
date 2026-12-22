@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -40,6 +41,7 @@ import (
 type tmShow struct {
 	artist, venue, city, localDate string
 	lat, lng                       float64
+	status                         string // dates.status.code; "" sends none
 }
 
 // tmStub stands in for the Discovery API. It serves events.json by
@@ -50,6 +52,27 @@ type tmStub struct {
 	shows  map[string][]tmShow // attraction ID -> events
 	paths  []string
 	server *httptest.Server
+
+	// Failure and paging controls for CF-B42a's coverage tests; all zero by
+	// default, which is the stub's original behaviour.
+	failAttr     map[string]int // attraction ID -> status every events call answers
+	perPage      map[string]int // attraction ID -> shows per page (default: all on page 0)
+	failFromPage map[string]int // attraction ID -> pages from this one answer 500
+	genre        []genreShow    // served when the request carries genreId
+	onGenre      func()         // runs when a genre listing is requested, before it answers
+}
+
+// genreShow is one event in a genre listing, led by an act with a Ticketmaster
+// attraction ID, as a genre listing's acts come from Ticketmaster's lineup.
+type genreShow struct {
+	tmShow
+	attraction string
+}
+
+func (s *tmStub) set(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f()
 }
 
 func newTMStub(t *testing.T, shows map[string][]tmShow) *tmStub {
@@ -69,16 +92,63 @@ func (s *tmStub) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not stubbed", http.StatusBadRequest)
 		return
 	}
+	attr := r.URL.Query().Get("attractionId")
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	type item struct {
+		sh   tmShow
+		attr string
+	}
+	var items []item
+	totalPages := 1
+	s.mu.Lock()
+	onGenre, genre := s.onGenre, s.genre
+	status, per, failFrom := s.failAttr[attr], s.perPage[attr], 0
+	hasFailFrom := false
+	if v, ok := s.failFromPage[attr]; ok {
+		failFrom, hasFailFrom = v, true
+	}
+	shows := append([]tmShow(nil), s.shows[attr]...)
+	s.mu.Unlock()
+	if r.URL.Query().Get("genreId") != "" {
+		if onGenre != nil {
+			onGenre()
+		}
+		for _, g := range genre {
+			items = append(items, item{g.tmShow, g.attraction})
+		}
+	} else {
+		if status != 0 {
+			http.Error(w, "stubbed failure", status)
+			return
+		}
+		if hasFailFrom && page >= failFrom {
+			http.Error(w, "stubbed failure", http.StatusInternalServerError)
+			return
+		}
+		if per > 0 {
+			totalPages = (len(shows) + per - 1) / per
+			lo, hi := min(page*per, len(shows)), min((page+1)*per, len(shows))
+			shows = shows[lo:hi]
+		}
+		for _, sh := range shows {
+			items = append(items, item{sh, attr})
+		}
+	}
 	var events []map[string]any
-	for i, sh := range s.shows[r.URL.Query().Get("attractionId")] {
+	for i, it := range items {
+		sh := it.sh
+		dates := map[string]any{
+			"start":    map[string]any{"localDate": sh.localDate, "localTime": "20:00:00"},
+			"timezone": "America/New_York",
+		}
+		if sh.status != "" {
+			dates["status"] = map[string]any{"code": sh.status}
+		}
 		events = append(events, map[string]any{
-			"name": sh.artist + " live",
-			"id":   fmt.Sprintf("ev-%s-%d", r.URL.Query().Get("attractionId"), i),
-			"url":  "https://www.ticketmaster.com/event/" + url.PathEscape(sh.venue),
-			"dates": map[string]any{
-				"start":    map[string]any{"localDate": sh.localDate, "localTime": "20:00:00"},
-				"timezone": "America/New_York",
-			},
+			"name":  sh.artist + " live",
+			"id":    fmt.Sprintf("ev-%s-%d-%d", it.attr, page, i),
+			"url":   "https://www.ticketmaster.com/event/" + url.PathEscape(sh.venue),
+			"dates": dates,
 			"_embedded": map[string]any{
 				"venues": []any{map[string]any{
 					"name":     sh.venue,
@@ -87,11 +157,11 @@ func (s *tmStub) serve(w http.ResponseWriter, r *http.Request) {
 					"country":  map[string]any{"countryCode": "US"},
 					"location": map[string]any{"latitude": fmt.Sprint(sh.lat), "longitude": fmt.Sprint(sh.lng)},
 				}},
-				"attractions": []any{map[string]any{"id": r.URL.Query().Get("attractionId"), "name": sh.artist}},
+				"attractions": []any{map[string]any{"id": it.attr, "name": sh.artist}},
 			},
 		})
 	}
-	body := map[string]any{"page": map[string]any{"totalPages": 1, "number": 0}}
+	body := map[string]any{"page": map[string]any{"totalPages": totalPages, "number": page}}
 	if len(events) > 0 {
 		body["_embedded"] = map[string]any{"events": events}
 	}

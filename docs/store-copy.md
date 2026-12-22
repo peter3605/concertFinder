@@ -70,13 +70,16 @@ Tell it what you like
 Search for artists and add them to your picks, or follow whole genres like rock, jazz or hip-hop. Your picks decide what ConcertFinder looks for, so your feed is about your taste, not whatever is being promoted this week.
 
 Set your city
-Choose a city or use your current location once, and pick how far you are willing to travel. ConcertFinder searches that area and keeps the list up to date in the background.
+Choose a city or use your current location once, and pick how far you are willing to travel. ConcertFinder searches that area and keeps the list up to date in the background. If your account has no Spotify sign-in, you can add up to two more cities and see them together or one at a time.
 
 One list, sorted by date
 Every show is on one list, grouped by month. A festival or a multi-act bill appears once, with every artist you care about listed on the card. Filter by genre, venue, date range, or weeknights versus weekends, and tap through to buy tickets from the seller.
 
 Never miss an announcement
-Subscribe to an artist to get a notification when they add a show near you. Save the shows you are thinking about so they are in one place when you are ready to decide. Opt in to a weekly email that rounds up what is new.
+Turn on the bell for an artist to get a notification when they add a show near you. See when tickets go on sale, and get a reminder before they do. Save the shows you are thinking about so they are in one place when you are ready to decide. Opt in to a weekly email that rounds up what is new.
+
+Widgets and sharing
+Add a widget to your Home Screen or Lock Screen to see your next saved show at a glance. Tap Share on a show, or touch and hold its card, to send a link that anyone can open, whether or not they have the app.
 
 Sign in your way
 Sign in with Apple or with your email address. No password to remember.
@@ -122,32 +125,36 @@ App Store Connect → the version page → **App Review Information → Notes**.
 Thank you for reviewing ConcertFinder.
 
 SIGNING IN
-Use the address and code in the Sign-In Information fields. The app signs in with email and a one-time code, and no mailbox is needed for this account:
+Use the Sign-In Information address and code. Sign-in is by email and a one-time code; this account needs no mailbox:
 1. On the first screen, stay on the "Sign in" tab.
 2. Enter the review address in "Email address" and tap "Email me a sign-in link". No email is actually sent to this address.
 3. On "Check your email", type the review code into "6-digit code" and tap "Sign in".
 The same code works every time you sign in to this account. Each request is valid for 15 minutes and allows 5 attempts; if it expires, tap "Use a different address" and request again. The address accepts 3 requests per hour, so if a request is refused, please wait up to an hour.
 
-The account is already set up with a location (New York) and followed genres (Rock, Pop, Alternative), so the concert feed is populated straight away. You can then:
+The account already has a location (New York) and genres (Rock, Pop, Alternative), so the feed is populated. You can:
 - Save a show (bookmark on a concert card) and find it under Saved.
 - Open a concert and subscribe to an artist (bell) to get a notification when they announce a nearby show.
-- Add artists or genres, change the location, and filter the feed.
+- In Settings > Artists and genres, add artists (each gets an alert bell) or genres. Filter the feed.
+- In Settings > Location, change the city, or add up to two under "Other cities"; the feed then has a City menu at the top (All, home, each city). Accounts with Spotify don't get this.
 - In Settings: push and email notification preferences, the privacy policy and terms, Sign out, and Delete account.
 
 ACCOUNTS AND SIGN-IN OPTIONS
-Sign in with Apple and email sign-in are the primary options and work for anyone. ConcertFinder is in early access, so creating a new account needs an invite code; signing in to an existing account never does. Someone without a code can ask for one on the Create an account tab; we approve requests by hand and reply by email. You don't need to do this. The review account above already exists, so no code is needed.
+Sign in with Apple and email sign-in are the primary options and work for anyone. ConcertFinder is in early access, so creating a new account needs an invite code; signing in to an existing account never does. Anyone can ask for a code on the Create an account tab; we approve by hand and reply by email. The review account already exists, so you need no code.
 
 SPOTIFY SIGN-IN IS LIMITED TO INVITED ACCOUNTS
-The "Continue with Spotify" button is in a secondary section labelled "For accounts that were invited to sign in with Spotify." Spotify's developer terms restrict our app to a small allowlist of accounts that we add by hand in Spotify's dashboard, and Spotify does not grant more to individual developers. A Spotify account that is not on that list cannot complete Spotify sign-in, so please use the review account above. Spotify is optional: every feature of the app works without it. ConcertFinder is not affiliated with or endorsed by Spotify.
+The "Continue with Spotify" button is in a secondary section labelled "For accounts that were invited to sign in with Spotify." Spotify's developer terms restrict our app to a small allowlist of accounts that we add by hand in Spotify's dashboard, and Spotify does not grant more to individual developers. A Spotify account that is not on that list cannot complete Spotify sign-in, so use the review account above. Spotify is optional: every feature of the app works without it. ConcertFinder is not affiliated with or endorsed by Spotify.
 
 THIRD-PARTY TOKENS (GUIDELINE 5.1.1(v))
-For the few invited Spotify users, the Spotify refresh token is held on our server, not on the device, because the server builds their concert feed in the background. It is encrypted at rest (AES-256-GCM) and never sent to the app. Users can revoke it in the app at any time: Settings > Disconnect Spotify (shown only to Spotify users, so not on the review account) deletes the stored credential and the profile built from it, and Settings > Delete account removes the whole account, including any Spotify or Apple connection, immediately. Deleting an account also revokes its Sign in with Apple token with Apple.
+For the few invited Spotify users, the Spotify refresh token is held on our server, not on the device, because the server builds their feed in the background. It is encrypted at rest (AES-256-GCM) and never sent to the app. Users can revoke it in the app at any time: Settings > Disconnect Spotify (shown only to Spotify users, so not on the review account) deletes the stored credential and the profile built from it, and Settings > Delete account removes the whole account, including any Spotify or Apple connection, immediately. Deleting an account also revokes its Sign in with Apple token with Apple.
+
+WIDGETS, SHARING AND LABELS
+Home and Lock Screen widgets show the next saved show: save one first, then add the widget. Share (on a show's screen, or by holding its card) gives a concertfinder.app/shows/ link that opens in a browser, no sign-in. Canceled, Postponed and Rescheduled labels and future on-sale times show only if Ticketmaster lists them; you may see none.
 
 ACCOUNT DELETION
-Settings > Delete account is real and permanent. If you delete the review account, it cannot be used again, because a new account needs an invite code; please contact us and we will restore it.
+Settings > Delete account is real and permanent. A deleted review account cannot be reused (new accounts need an invite code); contact us and we will restore it.
 
 LOCATION AND NOTIFICATIONS
-Location is used only to search for concerts near you, and you can type a city instead of granting access. Push notifications are optional and are used only for alerts about artists you subscribe to.
+Location is used only to search for concerts near you, and you can type a city instead of granting access. Push notifications are optional, used only for alerts about artists you subscribe to, changes to shows you saved and on-sale reminders. iOS asks only if you choose notifications.
 
 Concert listings come from Ticketmaster and cover the United States.
 ```
@@ -160,5 +167,5 @@ can count it, but it cannot tell whether it still describes the last one.
 
 <!-- field: whats_new limit: 4000 -->
 ```
-No invite code? You can now ask for one in the app. On Create an account, tap "No code? Ask for an invite" and enter your email address. We read every request and let people in a few at a time, as room allows.
+Turn on the bell beside an artist you picked to hear when they add a show near you. Shows now say when their tickets go on sale, presales included, and you can get a reminder before the public sale starts. If your account has no Spotify sign-in, you can now follow up to two more cities and see all your shows together or one city at a time. Shows you saved tell you when they're canceled, postponed or moved. Share any show with a link anyone can open: tap Share on the show, or touch and hold its card. And there are new widgets for your Home Screen and Lock Screen that show your next saved show.
 ```

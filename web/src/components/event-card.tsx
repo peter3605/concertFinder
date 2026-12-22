@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { SOURCE_LABELS, type Act, type Event } from '@/lib/types';
 import { showStatusLabel } from '@/lib/show-status';
+import { useSaleLine } from '@/lib/on-sale';
 import { shareButtonLabel, shareShow, showUrl } from '@/lib/share';
 import { cn } from '@/lib/utils';
 
@@ -46,6 +47,7 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
     const t = setTimeout(() => setShareNote(null), 3000);
     return () => clearTimeout(t);
   }, [shareNote]);
+  const saleLine = useSaleLine(event);
   // The server groups by event_key and every event it emits has at least one
   // act, so this is defence rather than a case we expect. It is worth having
   // because the alternative is not a bad card: `acts[0]` on an empty array is
@@ -138,6 +140,11 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
             )}
           </div>
         </div>
+
+        {/* Below the header so it has the card's full width. A presale name is
+            up to 80 characters and may have no space to wrap at; it breaks only
+            because the lists' grid-cols-1 keeps the card from growing to fit it. */}
+        {saleLine && <p className="text-sm text-muted-foreground wrap-break-word">{saleLine}</p>}
 
         {shareNote === 'copied' && (
           <p role="status" className="text-sm text-muted-foreground">

@@ -567,6 +567,20 @@ privacy policy currently lists the email address under "What we do not collect"
 (`web/src/pages/privacy.tsx:52`). It also needs Apple and email sign-in, picks,
 the private relay, and SES as a processor.
 
+2026-12-21 (CF-B48, iOS 1.3.0): no change to these answers. The widget reads a
+file in the App Group container that stays on the device and is never
+collected, and sharing sends nothing to us (the link opens a public page). Neither
+the app nor the widget uses a new required-reason API, so `PrivacyInfo.xcprivacy`
+is unchanged. Checked again for CF-B42 and CF-B44 (CF-B48b): still no change. What
+an alert has already covered (the artist, the search location and radius, shows
+already listed) and the on-sale reminder record are server records about choices and
+places declared above (Other User Content, Coarse Location), used only for app
+functionality, and the app adds no new required-reason API. Checked again for CF-B47 in
+the app: still no change. An account without Spotify types up to two more cities, which
+the server geocodes and stores with their radius and name: the same Coarse Location as the
+home city, used only for app functionality. The app takes no location fix for them and
+adds no new required-reason API.
+
 ### 6.4 What changes in CF-14 to CF-21
 
 | Story | Change |

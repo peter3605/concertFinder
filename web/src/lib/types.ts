@@ -10,6 +10,7 @@ export type Me = {
   email?: string;
   digest_opt_in?: boolean;
   instant_notify_opt_in?: boolean;
+  push_opt_in?: boolean;
   // Providers this account can sign in with: "apple", "email", "spotify".
   auth_methods?: string[];
 };
@@ -24,6 +25,12 @@ export function hasSpotify(me: Me): boolean {
   return me.spotify_user_id !== '';
 }
 
+// Whether an alert that is on has nowhere to go: neither email alerts nor
+// push. The weekly digest does not carry alerts.
+export function needsAlertChannel(me: Me): boolean {
+  return !me.instant_notify_opt_in && !me.push_opt_in;
+}
+
 // A name to show for the account. The Spotify ID was the old fallback and is
 // empty for everyone who signed in another way.
 export function accountName(me: Me): string {
@@ -31,7 +38,13 @@ export function accountName(me: Me): string {
 }
 
 // GET /api/me/picks and /api/me/genres. Every name here is Ticketmaster's.
-export type ArtistPick = { attraction_id: string; name: string; genre?: string };
+export type ArtistPick = {
+  attraction_id: string;
+  name: string;
+  genre?: string;
+  // The bell: a subscription to "tm:<attraction_id>".
+  alerts: boolean;
+};
 export type GenrePick = { genre_id: string; name: string };
 export type PickSearchResult = {
   attraction_id: string;
@@ -93,6 +106,16 @@ export type Act = {
   rescheduled_from?: string;
 };
 
+// When a show's tickets go on sale (CF-B44). Times are UTC instants; past ones
+// are sent too, so the client decides what is next (see nextSale).
+export type Sales = {
+  public_start?: string;
+  // A presale whose name the server dropped arrives without one.
+  presales?: { name?: string; start: string; end?: string }[];
+  // The venue's IANA zone, for showing the times.
+  timezone?: string;
+};
+
 // One show, carrying every artist from the user's profile playing it. A
 // festival the user matched six artists at is a single Event — previously
 // it was six Concert rows filling most of a screen for one night out.
@@ -119,7 +142,27 @@ export type Event = {
   // that differs shows its own label.
   status?: string;
   rescheduled_from?: string;
+  // Absent when nothing is known about the on-sale.
+  sales?: Sales;
+  // Only on a feed asked for with cities: which of the cities read found this
+  // show ("home" or a city id).
+  city_ids?: string[];
 };
+
+// An extra city (GET/POST /api/me/cities). The home city is not one of these.
+export type City = {
+  id: string;
+  label: string;
+  latitude: number;
+  longitude: number;
+  radius_miles: number;
+};
+
+export type CitiesResponse = { available: boolean; max: number; cities: City[] };
+
+// What the feed is showing when the account has extra cities: everything, the
+// home city ('home'), or one city by id.
+export type CitySelection = 'all' | 'home' | string;
 
 export type Location = {
   latitude: number;
@@ -159,6 +202,15 @@ export type ConcertsResponse = {
   // An account with no Spotify identity and no artist or genre picks: there
   // is nothing to scan, so no scan was queued. Onboarding handles it.
   needs_picks?: boolean;
+  // With cities=all or city=<id>: one entry per scan behind the response.
+  cities?: {
+    id: string;
+    computed_at?: string;
+    refreshing: boolean;
+    complete: boolean;
+    retry_after?: string;
+    label?: string;
+  }[];
 };
 
 // GET /api/discover — the signed-out "popular shows near you" list. Same

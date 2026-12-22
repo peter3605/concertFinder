@@ -127,7 +127,7 @@ func TestRefreshAffinitySnoozesOnQuota(t *testing.T) {
 			id := insertAffinityQuotaUser(t, pool, key)
 			const storedBlob = `[{"id":"stored","name":"Stored","score":1}]`
 			if tc.stored {
-				if err := db.SaveAffinityProfile(ctx, pool, id, []byte(storedBlob)); err != nil {
+				if _, err := db.SaveAffinityProfile(ctx, pool, id, []byte(storedBlob)); err != nil {
 					t.Fatalf("seed profile: %v", err)
 				}
 			}

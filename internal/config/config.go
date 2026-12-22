@@ -87,6 +87,13 @@ type Config struct {
 	DigestWeekday    time.Weekday
 	digestWeekdayErr error
 
+	// OnSaleReminderHours is how long before a show's public on-sale the one
+	// reminder goes out (ON_SALE_REMINDER_HOURS, 1 to 168; CF-B44). Unset or 0
+	// means no reminders are sent: a merge with nothing set starts no mail or
+	// push.
+	OnSaleReminderHours int
+	onSaleReminderErr   error
+
 	// DiscoverSeedCities are the places the daily seed fetches listings for,
 	// so the signed-out landing page has something to show in them.
 	//
@@ -351,6 +358,7 @@ func Load() (*Config, error) {
 	c.DailyDigestHourUTC = hourEnv("DAILY_DIGEST_HOUR_UTC", 9)
 	c.DigestWeekday, c.digestWeekdayErr = parseWeekday(os.Getenv("DIGEST_WEEKDAY"), time.Thursday)
 	c.DailyJanitorHourUTC = hourEnv("DAILY_JANITOR_HOUR_UTC", 10)
+	c.OnSaleReminderHours, c.onSaleReminderErr = parseReminderHours(os.Getenv("ON_SALE_REMINDER_HOURS"))
 	// Ahead of the affinity refresh and the nightly scan: the seed spends
 	// account quota those two also draw on, and it is the cheapest of the
 	// three, so it goes first rather than competing with the tail of a
@@ -576,6 +584,9 @@ func (c Config) Validate() []error {
 	}
 	if c.digestWeekdayErr != nil {
 		errs = append(errs, c.digestWeekdayErr)
+	}
+	if c.onSaleReminderErr != nil {
+		errs = append(errs, c.onSaleReminderErr)
 	}
 
 	if u := c.SpotifyRedirectURI; u != "" && !strings.HasSuffix(strings.TrimRight(u, "/"), SpotifyCallbackPath) {
@@ -839,6 +850,24 @@ func intEnv(key string, def int) int {
 		return v
 	}
 	return def
+}
+
+// maxOnSaleReminderHours is a week.
+const maxOnSaleReminderHours = 168
+
+// parseReminderHours reads ON_SALE_REMINDER_HOURS. Empty is 0, off. Like
+// parseWeekday, anything that is not 0 to 168 is an error rather than a silent
+// default: a typo must neither switch mail on nor leave it off unnoticed.
+func parseReminderHours(raw string) (int, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > maxOnSaleReminderHours {
+		return 0, fmt.Errorf("ON_SALE_REMINDER_HOURS must be a whole number of hours from 1 to %d, or 0 or unset for no reminders, got %q", maxOnSaleReminderHours, raw)
+	}
+	return n, nil
 }
 
 // hourEnv is intEnv clamped to a valid hour. An out-of-range value falls back

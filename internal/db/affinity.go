@@ -10,7 +10,11 @@ import (
 
 // SaveAffinityProfile upserts the JSONB blob for a user. Callers marshal their
 // own artist-list type; the db layer stays decoupled from spotify types.
-func SaveAffinityProfile(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, artistsJSON []byte) error {
+//
+// It writes nothing, and reports false, when the account is not connected to
+// Spotify, read under the same lock DisconnectSpotify takes (CF-B50): a
+// refresh under way would otherwise put the deleted profile back for a TTL.
+func SaveAffinityProfile(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, artistsJSON []byte) (bool, error) {
 	const q = `
 INSERT INTO affinity_profiles (user_id, artists, computed_at)
 VALUES ($1, $2, now())
@@ -18,8 +22,22 @@ ON CONFLICT (user_id) DO UPDATE SET
   artists     = EXCLUDED.artists,
   computed_at = EXCLUDED.computed_at
 `
-	_, err := pool.Exec(ctx, q, userID, artistsJSON)
-	return err
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	_, connected, err := lockUserPlaces(ctx, tx, userID)
+	if err != nil || !connected {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, q, userID, artistsJSON); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // LoadFreshAffinityProfile returns the blob only if it was computed within ttl.

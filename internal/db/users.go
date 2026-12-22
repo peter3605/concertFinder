@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -158,6 +157,12 @@ WHERE id = $1`
 //     is the existing quiet no-op. Nothing logs or errors in the version where
 //     this delete is missing.
 //
+// Deleting is not enough on its own: a scan or profile refresh already under
+// way holds the old profile and would write it back (CF-B50). So the first
+// statement takes lockUserPlaces, and the snapshot writers, the profile save
+// and the rotated-credential write each refuse an account that is no longer
+// connected. A new write of Spotify-derived data must do the same.
+//
 // Deliberately kept: saved concerts, subscribed artists, location, and the
 // email preferences. Signing back in mints a fresh refresh token and restores
 // the account rather than starting an empty one — which is the whole point of
@@ -174,16 +179,20 @@ func DisconnectSpotify(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID) er
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	found, _, err := lockUserPlaces(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrNoRows
+	}
+
 	const clearToken = `
 UPDATE users
 SET encrypted_refresh_token = ''::bytea, refresh_token_nonce = ''::bytea, updated_at = now()
 WHERE id = $1`
-	tag, err := tx.Exec(ctx, clearToken, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, clearToken, id); err != nil {
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNoRows
 	}
 
 	for _, q := range []string{
@@ -202,17 +211,28 @@ WHERE id = $1`
 }
 
 // UpdateRefreshToken persists a rotated refresh token. Spotify may rotate on refresh (design §3.4).
-func UpdateRefreshToken(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, ct, nonce []byte) error {
-	const q = `UPDATE users SET encrypted_refresh_token = $2, refresh_token_nonce = $3, updated_at = now() WHERE id = $1`
+//
+// It never writes over a zeroed credential, and reports false then (also for no
+// such user): a token refresh under way when the person disconnected would
+// otherwise reconnect the account behind their back (CF-B50). The condition is
+// in the WHERE clause, so it is re-read after waiting for an uncommitted
+// disconnect.
+func UpdateRefreshToken(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, ct, nonce []byte) (bool, error) {
+	const q = `
+UPDATE users SET encrypted_refresh_token = $2, refresh_token_nonce = $3, updated_at = now()
+WHERE id = $1 AND length(encrypted_refresh_token) > 0 AND length(refresh_token_nonce) > 0`
 	tag, err := pool.Exec(ctx, q, id, ct, nonce)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if tag.RowsAffected() == 0 {
-		return errors.New("user not found")
-	}
-	return nil
+	return tag.RowsAffected() > 0, nil
 }
 
 // ErrNoRows exposes pgx's sentinel without leaking the driver import.
 var ErrNoRows = pgx.ErrNoRows
+
+// CitiesAvailable reports whether this account may keep extra cities: only one
+// with no Spotify identity, connected or not (docs/decisions/0003). The one
+// place the rule is written in Go; the SQL that needs it (the nightly fanout,
+// the janitor) tests that the column is NULL or empty.
+func (u User) CitiesAvailable() bool { return u.SpotifyUserID == "" }

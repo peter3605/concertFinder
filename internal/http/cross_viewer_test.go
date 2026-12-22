@@ -152,7 +152,7 @@ func runCrossViewer(t *testing.T, spotifyFirst bool) {
 			runScan(t, manualScan, mn.userID, loc)
 			continue
 		}
-		if err := jobs.PersistScanResults(ctx, pool, v.userID, loc, []concerts.Concert{show(v)}, true, nil); err != nil {
+		if err := jobs.PersistScanResults(ctx, pool, v.userID, loc, jobs.FallbackLocation(loc), false, []concerts.Concert{show(v)}, true, nil); err != nil {
 			t.Fatalf("%s scan: persist: %v", v.label, err)
 		}
 	}

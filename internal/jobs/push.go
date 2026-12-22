@@ -57,12 +57,19 @@ func (w *SendPushWorker) Work(ctx context.Context, job *river.Job[SendPushArgs])
 	if len(devices) == 0 {
 		return nil
 	}
+	// The unsent filter, the round and the record are one critical section per
+	// (user, push), so two jobs holding the same key push it once (CF-B47a).
+	return db.WithSendLock(ctx, w.Pool, user.ID, db.ChannelPush, func(ctx context.Context) error {
+		return w.deliver(ctx, user, devices, job.Args.DedupKeys)
+	})
+}
 
+func (w *SendPushWorker) deliver(ctx context.Context, user db.User, devices []db.Device, dedupKeys []string) error {
 	// Net-new on the push channel specifically. Filtering without the
 	// channel would let whichever of the email and push workers ran first
 	// swallow the other's candidates — the silent-suppression bug migration
 	// 0016 exists to prevent.
-	unsent, err := db.FilterUnsentDedupKeys(ctx, w.Pool, user.ID, db.ChannelPush, job.Args.DedupKeys)
+	unsent, err := db.FilterUnsentDedupKeys(ctx, w.Pool, user.ID, db.ChannelPush, dedupKeys)
 	if err != nil {
 		return err
 	}
@@ -72,7 +79,7 @@ func (w *SendPushWorker) Work(ctx context.Context, job *river.Job[SendPushArgs])
 	// Preserve the enqueued order; Go randomizes map iteration and
 	// AssembleByKey keeps whatever order it is handed.
 	keys := make([]string, 0, len(unsent))
-	for _, k := range job.Args.DedupKeys {
+	for _, k := range dedupKeys {
 		if _, ok := unsent[k]; ok {
 			keys = append(keys, k)
 		}
@@ -85,7 +92,7 @@ func (w *SendPushWorker) Work(ctx context.Context, job *river.Job[SendPushArgs])
 	if err != nil {
 		return err
 	}
-	if err := applyUserArtistRefs(ctx, w.Pool, job.Args.UserID, keys, fresh); err != nil {
+	if err := applyUserArtistRefs(ctx, w.Pool, user.ID, keys, fresh); err != nil {
 		return err
 	}
 	// Not a canceled show, whatever it was when this was queued (CF-B43).

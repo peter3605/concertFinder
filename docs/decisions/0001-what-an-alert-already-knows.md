@@ -25,7 +25,8 @@ While a channel is off, scans keep noting shows for it, so turning it on later s
 - Per artist, not per person: a new pick must not silence the artists already followed.
 
 **Cost, accepted.** For an artist not yet covered by a scan, a show added between turning the alert on and
-the first scan is not announced. It is still in the feed and the digest.
+the first scan is not announced. It is still in the feed and the digest. Known shows are kept per person, not per place, so
+the same can happen to one show in range of both home and a city added that day. A missed alert is milder than a burst.
 
 **Going back to an earlier place.** Its baselines still hold, so shows added there while the person was away
 are announced on the first scan after they return. They are new to that person, so this is intended.

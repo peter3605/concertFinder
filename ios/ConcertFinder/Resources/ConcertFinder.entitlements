@@ -24,6 +24,14 @@
 		<string>Default</string>
 	</array>
 
+	<!-- Shares the saved-shows file with the widget (CF-B46). Must match
+	     SharedShowsStore.groupID and the widget's entitlements, and be
+	     registered on both App IDs in the developer portal. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.concertfinder.ph</string>
+	</array>
+
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:concertfinder.app</string>

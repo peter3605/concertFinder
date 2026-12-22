@@ -8,7 +8,7 @@ import (
 )
 
 // RFC 9110 §10.2.3 gives Retry-After two forms and a recipient has to
-// understand both. Both clients in this package used to read delta-seconds
+// understand both. The clients in this package used to read delta-seconds
 // only, so a 429 or 503 expressed as a date parsed to zero and fell through to
 // the local backoff against an upstream that had asked
 // for minutes.

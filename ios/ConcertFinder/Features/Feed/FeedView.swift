@@ -5,6 +5,8 @@ struct FeedView: View {
     @Environment(AppContainer.self) private var container
     @Environment(AuthController.self) private var auth
     @Environment(PushRegistrar.self) private var push
+    /// Optional: the feed works without it, and only reads its notice.
+    @Environment(OnboardingModel.self) private var onboarding: OnboardingModel?
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingFilters = false
     /// Read once, at construction: a hint the user dismissed must not come
@@ -42,6 +44,13 @@ struct FeedView: View {
                 case .location: LocationView()
                 }
             }
+            // Over every branch above: after onboarding the feed may still
+            // be the first-run screen or empty.
+            .safeAreaInset(edge: .top) { onboardingNotice }
+            // Above every state, so a city with nothing in it can be left.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if model.showsCityPicker && !model.isFirstRun { cityPicker }
+            }
             .background(Color.screenBackground)
             .navigationTitle("Concerts")
             .toolbar { toolbar }
@@ -74,6 +83,52 @@ struct FeedView: View {
         .sheet(isPresented: $model.isShowingPushPrompt) {
             PushPrimerView(onAccept: enablePush)
         }
+    }
+
+    @ViewBuilder
+    private var onboardingNotice: some View {
+        if let notice = onboarding?.feedNotice {
+            HStack(alignment: .top, spacing: Metrics.tight) {
+                Text(notice)
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button {
+                    onboarding?.feedNotice = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+            }
+            .padding(Metrics.gutter)
+            .background(Color(.tertiarySystemFill))
+            .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+            .padding(.horizontal, Metrics.gutter)
+        }
+    }
+
+    /// "All", the home city, each extra city (CF-B47). Only for an account
+    /// that has extra cities; cards in All carry no city label.
+    private var cityPicker: some View {
+        Picker("City", selection: Binding(
+            get: { model.citySelection },
+            set: { choice in Task { await model.select(choice) } }
+        )) {
+            Text("All").tag(CitySelection.all)
+            Text(model.homeLabel).tag(CitySelection.home)
+            ForEach(model.cities) { city in
+                Text(city.label).tag(CitySelection.city(city.id))
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("feed-city-picker")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Metrics.gutter)
+        .padding(.vertical, 4)
+        .background(Color.screenBackground)
     }
 
     private var list: some View {
@@ -382,7 +437,7 @@ struct PushPrimerView: View {
                     .accessibilityHidden(true)
                 Text("Want to hear about new shows?")
                     .font(.title2.weight(.semibold))
-                Text("Tickets for the artists you listen to go on sale and sell out between one launch of an app and the next. We'll send you a notification when an artist you follow announces a show near you — and nothing else.")
+                Text("Tickets for the artists you listen to go on sale and sell out between one launch of an app and the next. We'll notify you when an artist you get alerts for adds a show near you, or a show you saved is canceled or postponed. Alerts can include a reminder before those shows go on sale.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

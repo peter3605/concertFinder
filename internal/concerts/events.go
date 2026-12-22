@@ -10,11 +10,14 @@ package concerts
 func GroupEvents(cs []Concert) []Event {
 	events := make([]Event, 0, len(cs))
 	idx := make(map[string]int, len(cs))
+	// What each event's acts say about tickets going on sale (CF-B44).
+	sales := make([][]saleSource, 0, len(cs))
 	for _, c := range cs {
 		key := EventKey(c.LocalDay(), c.Venue, c.City)
 		i, ok := idx[key]
 		if !ok {
 			idx[key] = len(events)
+			sales = append(sales, []saleSource{{c.Status, c.Sales}})
 			events = append(events, Event{
 				EventKey:   key,
 				Date:       c.Date,
@@ -35,6 +38,7 @@ func GroupEvents(cs []Concert) []Event {
 		}
 		e := &events[i]
 		e.Acts = append(e.Acts, actOf(c))
+		sales[i] = append(sales[i], saleSource{c.Status, c.Sales})
 		// Earliest set time represents the event; see Event.Date.
 		if c.Date.Before(e.Date) {
 			e.Date = c.Date
@@ -69,6 +73,7 @@ func GroupEvents(cs []Concert) []Event {
 	}
 	for i := range events {
 		events[i].Name = titleWorthShowing(events[i])
+		events[i].Sales = mergeSales(sales[i])
 		events[i].Status, events[i].RescheduledFrom = eventStatus(events[i].Acts)
 	}
 	return events

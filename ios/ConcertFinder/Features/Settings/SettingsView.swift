@@ -43,6 +43,13 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .task { syncFromProfile() }
+            // The picks page's "how should we tell you?" turns these on too
+            // (CF-B42). A sync is not read as a tap; see `isUserEdit`. One per
+            // field, so an answer to one toggle does not move another whose
+            // own request is still out.
+            .onChange(of: me?.digestOptIn) { _, value in digestOptIn = value ?? false }
+            .onChange(of: me?.instantNotifyOptIn) { _, value in instantOptIn = value ?? false }
+            .onChange(of: me?.pushOptIn) { _, value in pushOptIn = value ?? false }
             .alert("Couldn't save", isPresented: .constant(error != nil)) {
                 Button("OK") { error = nil }
             } message: {
@@ -148,15 +155,20 @@ struct SettingsView: View {
         } header: {
             Text("Notifications")
         } footer: {
-            if me?.hasEmail != true {
-                // Signing in again cannot help: Spotify no longer returns the
-                // address, and Apple may have hidden it. Confirming one here
-                // is what fills it in (CF-33, CF-37).
-                Text("Add and confirm an email address under Account to turn on email notifications.")
-            } else {
-                Text("We only notify you about artists you follow here.")
-            }
+            Text(Self.notificationsFooter(hasEmail: me?.hasEmail == true))
         }
+    }
+
+    /// Push works without an email address, so the reminder sentence (CF-B44)
+    /// is said either way.
+    static func notificationsFooter(hasEmail: Bool) -> String {
+        // Signing in again cannot help: Spotify no longer returns the address,
+        // and Apple may have hidden it. Confirming one here is what fills it
+        // in (CF-33, CF-37).
+        let first = hasEmail
+            ? "We only notify you about artists you follow here and shows you saved."
+            : "Add and confirm an email address under Account to turn on email notifications."
+        return "\(first) Alerts can include a reminder before tickets go on sale for shows you saved and artists you get alerts for."
     }
 
     private var aboutSection: some View {
@@ -308,7 +320,7 @@ struct SettingsView: View {
             // body at all is what this used to do, and the handler rejected
             // every one of them with 400.
             try await api.deleteAccount(confirmName: me?.displayName ?? "")
-            await auth.signOut()
+            await auth.accountDeleted()
         } catch let apiError as APIError {
             error = apiError
         } catch {
@@ -398,7 +410,7 @@ struct PolicyView: View {
         case .privacy:
             [
                 ("What we store",
-                 "Your name, your email address, the location you set, the artists and genres you pick, your Spotify user ID if you sign in with Spotify, and a device token if you turned on push notifications."),
+                 "Your name, your email address, the location you set, the artists and genres you pick, your Spotify user ID if you sign in with Spotify, and a device token if you turned on push notifications. Also the shows you save, the artists you have alerts for, and a record of what we have already alerted or reminded you about. An account without Spotify may store up to three places (home and two more); removing one deletes the list of shows we found there, but not the notes of what your alerts have already covered."),
                 ("What we never store",
                  "If you sign in with Spotify, your listening history. Saved tracks, top artists, recently played and playlists are read to build a profile, held in memory, and discarded. Only the derived artist scores are kept, and they expire after 24 hours."),
                 ("Your Spotify connection",

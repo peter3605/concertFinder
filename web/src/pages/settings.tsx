@@ -85,7 +85,7 @@ export default function SettingsPage() {
           {/* Replaces "Log in again to grant email access", which no
               re-login could satisfy once Spotify stopped returning the
               address. Confirming one also makes it a way to sign in. */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
+          <div id="account-email" className="flex flex-col gap-2 sm:flex-row sm:justify-between">
             <span className="text-muted-foreground">Email</span>
             <div className="flex flex-col items-start gap-2 sm:items-end">
               {me.email && <span>{me.email}</span>}
@@ -107,7 +107,7 @@ export default function SettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <PicksEditor />
+          <PicksEditor bells />
         </CardContent>
       </Card>
 
@@ -134,7 +134,7 @@ export default function SettingsPage() {
           <PrefRow
             id="instant"
             title="Instant notifications"
-            description="Email as soon as a new show appears for an artist you subscribed to."
+            description="Email as soon as a new show appears for an artist you subscribed to. Alerts can include a reminder before tickets go on sale for shows you saved and artists you get alerts for."
             checked={!!me.instant_notify_opt_in}
             disabled={!me.email || saving}
             onChange={(v) => update({ instant_notify_opt_in: v })}

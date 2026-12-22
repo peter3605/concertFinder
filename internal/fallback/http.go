@@ -195,15 +195,15 @@ func (f *Fetcher) wait(ctx context.Context, host string) error {
 
 // --- Retry-After ---
 
-// parseRetryAfter parses a Retry-After header measured against now, for every
-// client in this package. RFC 9110 §10.2.3 defines two forms and a recipient
+// parseRetryAfter parses a Retry-After header measured against now, for
+// MusicBrainz, the one client here that reads it. RFC 9110 §10.2.3 defines two forms and a recipient
 // has to understand both: delay-seconds, and an HTTP-date. Zero means
 // "nothing usable here", which sends the caller to its own backoff.
 //
 // The date form is what a CDN or proxy in front of an API emits, and dropping
 // it was not a no-op: a caller fell through to a 200ms backoff on a
 // response that had asked for minutes. Clamping the result is the caller's
-// job — the two clients here cap at different values — but discarding it is
+// job (`mbMaxRetryAfter`) — but discarding it is
 // not, because a rate limiter answered in a spelling we chose not to read is
 // still a rate limiter.
 //

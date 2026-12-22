@@ -74,7 +74,12 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   that user crashes its goroutine instead of returning
   `auth.ErrSpotifyDisconnected`. Deleting our copy does not revoke the grant at
   Spotify's end; both clients link to spotify.com/account/apps rather than
-  implying otherwise.
+  implying otherwise. **Deleting is not enough while work is under way
+  (CF-B50):** `DisconnectSpotify` takes `lockUserPlaces` first, and afterwards
+  the show list of a scan that used the profile, the profile save and a
+  rotated credential are all skipped (a digest already composed is not sent).
+  A new write of Spotify-derived data must take that lock and check
+  `HasSpotifyCredential` under it, or a running job puts the data back.
 - **Refresh tokens are AES-256-GCM encrypted at rest** with a per-token nonce. Key comes from the `ENCRYPTION_KEY` env var, which production renders from SSM `/concertfinder/ENCRYPTION_KEY`. Never log or return tokens.
 - **Spotify redirect URI is `https://127.0.0.1:3000/api/auth/callback`** for local dev (`https://<domain>/api/auth/callback` in prod) — `http://localhost` is rejected by Spotify as of Nov 2025. The path is not `/callback`: the handler is mounted under `/api/auth`, and a dashboard entry pointing at `/callback` hits the SPA catch-all instead, so login silently completes into a logged-out app.
 - **PKCE flow only.** Implicit Grant is deprecated. Authorization Code without PKCE is not used.
@@ -332,6 +337,31 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   newer in its own `UPDATE`. Merging merged shows keeps their per-event votes, and `ApplyMoves` is one
   candidate lookup per batch. Migration 0033's down file drops the columns, so a rollback
   keeps the older release working on `concerts.data`, whose status key it ignores.
+- **An alert announces only what appeared after its channel could have announced it (CF-B42).** The sent
+  ledger above cannot say "the person could already see this": turning a bell on for 30 picks would
+  announce every listed show, and so would a new city or push switched on months after email. Two tables
+  hold it (`docs/decisions/0001-what-an-alert-already-knows.md`, `docs/specs/pick-alerts.md`).
+  `user_alert_known` is per channel and **separate from `user_digest_sent`**, because the weekly digest
+  shares the `email` channel there and a show marked sent would silently leave the digest.
+  `user_alert_baselines` is per artist **and place** (`location_key`, radius included): until it exists,
+  `notifyAlerts` notes what a scan finds and announces nothing for that artist, and only a **complete**
+  scan writes one. Turning a bell on writes both from the feed the person already has, inside
+  `db.SubscribeArtistsWithBaseline`, the one function the single and bulk routes share. **Covered means
+  searched in full:** a baseline is written only for a target of a complete scan whose Ticketmaster lookup
+  neither failed nor came back partial (`concerts.SearchDeps.Failed` collects those IDs without making the scan
+  incomplete, which would be the rescan loop; they are stored in `user_concert_snapshots.failed_artists`), or
+  for a non-target, non-pick artist seen only in a genre listing. An act alone never covers a **current
+  pick**, because genre listings stop at a horizon; a pick counts as covered by a snapshot only if made more
+  than `ScanBudget` before it. The step runs for every
+  user with a bell, opted in or not, and notes shows for a channel that is off, so a channel switched on
+  later starts from now. Any error reading or writing either table announces nothing for that scan: a
+  missed alert is milder than thirty wrong ones. A new pick deletes the baseline held for its `tm:` ID.
+  A lookup that hit the Ticketmaster client's own timeout failed; only the scan's `ctx.Err()` is not a failure
+  (the two errors look alike). A canceled show (CF-B43) is noted as known only while the channel is off or
+  the artist has no baseline; otherwise it is neither announced nor noted, so its return is announced. Each
+  extra city (CF-B47) is its own place with its own baselines.
+- **On-sale times (CF-B44, `docs/specs/on-sale.md`) travel the same path as status.** The public start and presales are in the per-event votes (`concerts.mergeSales`), in `concerts.data.sales` and in `on_sale_at` (0038, always the body's `public_start`), under the same newest-answer guard; a fallback answer keeps both. `ShowGeneration` moves when sales a row already had change or go, not when first learned. A presale's `description` and `url` are never decoded and a name holding "code" or "password" is dropped, because that is where presale codes live. Never an input to `DedupKey` or `EventKey`.
+  **Reminders (CF-B44b)** are off unless `ON_SALE_REMINDER_HOURS` is set. The hourly notice sweep asks `db.ListOwedOnSaleReminders` (savers, and alert holders through their own `artist_refs` in a current place only; column and body must agree), and `SendOnSaleReminderWorker` sends and records `user_show_notices` kind `on_sale` after the send. One per `event_key` and channel, so `db.MoveSaves` copies every `on_sale` row of the night to the new key, saver or not. A replaced row counts for its old night only towards shows sharing a Ticketmaster event ID with it, in the query and in the copy, or a moved show silences whatever is booked there next. `db.RecordShowNotices` records an `on_sale` key under its current key too, behind a `FOR SHARE` lock, so a move during the send cannot repeat it. Only the public on-sale is announced, never a presale.
 - **APNs routing is per device, and a notification carries its address in two
   halves.** A device token belongs to exactly one APNs environment and the
   other host answers `BadDeviceToken` — which `push.Error.IsUnregistered`
@@ -383,6 +413,31 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   home and work would spend the allowance twice every morning and be locked out
   by lunchtime. Count and insert are one statement so two tabs cannot straddle
   the check.
+- **Extra cities (CF-B47, `docs/specs/cities.md`, decision 0003) belong to accounts
+  without a Spotify identity, and the rule is `db.User.CitiesAvailable`.** Each
+  extra city is a full scan at its own location, ~200 Ticketmaster calls for a
+  Spotify profile against a 700 cap that already holds a cold scan plus one
+  location change; two cities do not fit, and caps are not ours to raise. A
+  picks-only account costs at most ~30 calls per city for artist picks and ~15 for genre picks (5 genres × 3 pages). `user_cities` (migration 0035)
+  holds at most `db.MaxExtraCities` (2), counted inside `db.AddUserCity` under a
+  per-user advisory lock. A Spotify account's rows (connected or not) are listed
+  and deletable but never scanned, digested or kept: the fanout, the digest and
+  the janitor all skip them. Three things are easy to undo. **The send lock:** two
+  cities can find one show in the same minute and enqueue two jobs, and
+  "record after send" alone lets the second read the ledger first, so the unsent
+  filter, the send and the record run inside `db.WithSendLock` per (user,
+  channel) for the digest, instant notify (one email channel) and push, and a new
+  sender must too. **The janitor:** `pruneStaleSnapshots` must keep every usable
+  city's key or a current city's snapshot ages out at 30 days and the next read
+  finds nothing, silently. **Delete:** `db.DeleteUserCity` removes the city's
+  snapshot unless home or another city shares the key. **A scan outlives
+  its city (CF-B49):** `UpsertConcertSnapshot` and `MarkSnapshotQuotaWait` lock
+  the user's row (`FOR NO KEY UPDATE`, as `DeleteUserCity` does) and write only
+  for a key that is home's, a city's or, with no saved home, the server
+  fallback's; a `ScanConcertsWorker` without its `Fallback` field writes nothing
+  for people with no saved location, silently. A scan whose write is skipped
+  ends quietly: no alerts, baselines, retry or snooze.
+
 - **The artist-site fetcher follows URLs from a user-editable wiki, so it is
   guarded at the dialer.** MusicBrainz "official homepage" relationships are
   attacker-supplyable, and `fallback.Fetcher` caches what it retrieves.
@@ -417,8 +472,9 @@ These come from the design doc and from third-party ToS; getting them wrong has 
 - **Display "Powered by Spotify"** attribution on any UI surface showing
   Spotify-derived data, **with Spotify's logo** — their guidelines require the
   mark, not just the words. One component per client owns it
-  (`SpotifyAttribution` in `DesignSystem.swift` and
-  `web/src/components/spotify-attribution.tsx`), so a screen added later
+  (`SpotifyAttribution` in `ios/Shared/SpotifyAttribution.swift`, compiled by
+  the app and the widget extension, each with its own copy of the `SpotifyLogo`
+  asset, and `web/src/components/spotify-attribution.tsx`), so a screen added later
   inherits the rules instead of restating them. Four of those rules are load-
   bearing and easy to undo by accident: the **full logo**, not the bare icon
   (the icon alone is only for standing in as an app icon on a home screen); a
@@ -435,6 +491,14 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   nothing most of the time while the words always land. They show it **only
   to a recipient with a Spotify identity** (`email.Audience.Spotify`, CF-B27):
   a picks- or genre-only account's email carries no Spotify-derived data.
+  The widget (CF-B46) shows a Spotify account's artist names only in the medium
+  family and only in full colour: a tinted widget recolours images, which would
+  recolour the logo, so it falls back to the venue layout with no names.
+  The widget file is written only under the session it was read under:
+  `WidgetSharing` is a gate (`isOpen`, `generation`), closed at start, opened
+  by sign-in and `restore()`, closed and bumped first by sign-out, expiry and
+  deletion; Saved reads send nothing while it is closed and apply answers only
+  under the generation they were sent under.
 - **An optimistic control must read and write the same list, and on iOS that
   list is not always the feed.** `EventDetailView` is pushed from two of them
   — `FeedModel` and `SavedModel` — each holding its own copy of the events,
@@ -1265,7 +1329,7 @@ Phase 2 fallback: `PHASE2_FALLBACKS_ENABLED`, `PHASE2_MIN_SCORE`, `PHASE2_FALLBA
 
 Phase 3: `SNAPSHOT_STALE_AFTER_HOURS`, `CONCERT_CACHE_TTL_HOURS`, `RATE_CAP_TM_PER_USER_DAILY`, `RATE_CAP_TM_ACCOUNT_DAILY`,
 `DISCOVER_SEED_CITIES` (`Name:lat,lng;...`; unset uses the built-in list,
-`none` disables the seed), `DAILY_SEED_HOUR_UTC`, `DIGEST_WEEKDAY` (default `thu`; the digest is weekly), `INVITE_REQUIRED` (**defaults to true** — the one flag here whose default is on; see the admission constraint above), `SPOTIFY_MAX_USERS` (default 5, counting the owner; Spotify's Personal tier allows the owner plus five; refuses new Spotify signups only), `SPOTIFY_MAX_CONCURRENCY` (default 4; in-flight Spotify requests process-wide), `EMAIL_DELIVERY_MODE` (`log`/`smtp`), `SMTP_HOST`/`PORT`/`USERNAME`/`PASSWORD`/`FROM`, `SITE_BASE_URL`, `CONTACT_EMAIL` (**required, no default** — it is the
+`none` disables the seed), `DAILY_SEED_HOUR_UTC`, `DIGEST_WEEKDAY` (default `thu`; the digest is weekly), `ON_SALE_REMINDER_HOURS` (1 to 168; unset or 0 sends no on-sale reminders), `INVITE_REQUIRED` (**defaults to true** — the one flag here whose default is on; see the admission constraint above), `SPOTIFY_MAX_USERS` (default 5, counting the owner; Spotify's Personal tier allows the owner plus five; refuses new Spotify signups only), `SPOTIFY_MAX_CONCURRENCY` (default 4; in-flight Spotify requests process-wide), `EMAIL_DELIVERY_MODE` (`log`/`smtp`), `SMTP_HOST`/`PORT`/`USERNAME`/`PASSWORD`/`FROM`, `SITE_BASE_URL`, `CONTACT_EMAIL` (**required, no default** — it is the
 operator contact on `/privacy` and `/terms` and the address in the
 MusicBrainz/Nominatim User-Agent; it used to fall back to a maintainer's
 personal address, which an unset variable then published as a public

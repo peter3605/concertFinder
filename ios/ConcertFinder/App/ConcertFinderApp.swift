@@ -85,14 +85,18 @@ final class AppContainer {
         let auth = AuthController(api: api, tokens: tokens, baseURL: baseURL)
         self.auth = auth
         self.feed = FeedModel(api: api)
-        self.saved = SavedModel(api: api)
+        let saved = SavedModel(api: api)
+        saved.hasSpotify = { [weak auth] in auth?.hasSpotify ?? false }
+        self.saved = saved
         self.artists = ArtistsModel(api: api)
-        self.location = LocationModel(api: api)
+        let location = LocationModel(api: api)
+        self.location = location
         self.discover = DiscoverModel(api: api)
         self.push = PushRegistrar(api: api)
         let picks = PicksModel(api: api)
         self.picks = picks
         self.onboarding = OnboardingModel(api: api, picks: picks)
+        Self.linkBells(picks: picks, feed: feed, saved: saved)
         // `[weak auth]` is what keeps this from being a cycle: the client
         // holds the bridge, the bridge would hold the controller, and the
         // controller holds the client.
@@ -101,10 +105,40 @@ final class AppContainer {
         }
     }
 
+    /// A pick's bell and the feed's and Saved's bells for that artist are one
+    /// alert (CF-B42). The other direction needs nothing: the picks page
+    /// reloads when it appears.
+    static func linkBells(picks: PicksModel, feed: FeedModel, saved: SavedModel) {
+        picks.onAlertChanged = { [weak feed, weak saved] artistID, on in
+            feed?.setSubscribed(on, forArtist: artistID)
+            saved?.setSubscribed(on, forArtist: artistID)
+        }
+    }
+
+    /// One per visit to a screen that can turn an alert on. The only place in
+    /// that flow that asks iOS for notification permission is the closure here,
+    /// and it runs when "Notifications" is pressed.
+    func makeAlertPrompt() -> AlertPromptModel {
+        AlertPromptModel(
+            api: api,
+            auth: auth,
+            session: { [picks] in picks.generation },
+            requestPermission: { [push] in await push.requestAuthorizationAndRegister() }
+        )
+    }
+
     func start() async {
         await seedUITestSessionIfRequested()
         // One place decides what a 401 means, so no screen has to.
         await api.setInvalidationHandler(invalidationBridge)
+        // Other cities are for accounts without Spotify; asked of the account
+        // at the moment of use, since it can change on disconnect (CF-B47).
+        self.feed.hasSpotify = { [weak auth] in auth?.hasSpotify ?? true }
+        self.location.hasSpotify = { [weak auth] in auth?.hasSpotify ?? true }
+        self.location.onCitiesChanged = { [weak self] list in
+            guard let self else { return }
+            Task { await self.feed.citiesDidChange(list) }
+        }
         self.auth.onSignIn = { [weak self] _ in
             Task { await self?.push.refreshRegistrationIfAuthorized() }
         }
@@ -131,6 +165,12 @@ final class AppContainer {
             // while the session token is still valid, which is the only
             // moment the server will honour a deregistration.
             await self.push.deregister()
+        }
+        // A feed save or unsave: re-read Saved so the widget's file follows,
+        // without showing the Saved tab a spinner or an error.
+        self.feed.onSavesChanged = { [weak self] in
+            guard let self else { return }
+            Task { await self.saved.refreshQuietly() }
         }
         // The feed said there is nothing to scan: no Spotify library and no
         // picks. Back to the picks step rather than a list that never fills.
@@ -169,6 +209,13 @@ final class AppContainer {
             auth.receiveInviteLink(code: code)
             return
         }
+        // The widget's tap: the same key a push carries, the same path after it.
+        if let key = WidgetLink.eventKey(from: url) {
+            pendingEventKey = key
+            return
+        }
+        // Ours and not understood: ignored, not handed to the generic reader.
+        if url.scheme == WidgetLink.scheme { return }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
         if let eventKey = components.queryItems?.first(where: { $0.name == "event_key" })?.value {
             pendingEventKey = eventKey

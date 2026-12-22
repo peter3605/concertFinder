@@ -179,6 +179,7 @@ func main() {
 		concertsH    *webhttp.ConcertsHandler
 		affinityH    *webhttp.AffinityHandler
 		locationH    *webhttp.LocationHandler
+		citiesH      *webhttp.CitiesHandler
 		savedH       *webhttp.SavedConcertsHandler
 		accountH     *webhttp.AccountHandler
 		subscribedH  *webhttp.SubscribedArtistsHandler
@@ -292,6 +293,17 @@ func main() {
 				)
 			}
 		}
+		// A send holds one pooled connection for the send lock (db.WithSendLock)
+		// and fn takes a second, so five workers all sending to one user can
+		// hold ten. Below that every connection can be a waiter's and the
+		// holder's own queries block until its job times out.
+		if need := 2 * jobs.MaxWorkers; cfg.DBMaxConns > 0 && cfg.DBMaxConns < need {
+			logger.Warn("DB_MAX_CONNS is too small for the send lock; waiting sends can starve the one that holds it",
+				"db_max_conns", cfg.DBMaxConns,
+				"needed", need,
+				"why", "each waiting send holds a connection and the holder needs another")
+		}
+
 		// A cap below the cost of a COLD scan means a new user can never cover
 		// their own profile: the scan runs out of quota partway and reports
 		// itself incomplete. Measured against artists x CallsPerArtistColdScan
@@ -396,6 +408,7 @@ func main() {
 			Geocoder:         geocoder,
 			FallbackLocation: fallbackLoc,
 		}
+		citiesH = &webhttp.CitiesHandler{Pool: pool, Geocoder: geocoder}
 
 		// Factory returning a fresh SearchDeps for each scan job. TM +
 		// fallback are all safe to share across concurrent jobs (their
@@ -516,6 +529,12 @@ func main() {
 			Deps:             searchDeps,
 			MinFallbackScore: cfg.Phase2MinScore,
 			Ledger:           rateLedger,
+			// Without it a person with no saved location gets no snapshot.
+			Fallback: jobs.FallbackLocation{
+				Latitude:    cfg.UserLatitude,
+				Longitude:   cfg.UserLongitude,
+				RadiusMiles: cfg.UserRadiusMiles,
+			},
 			// River back-reference wired after client construction (below).
 		}
 		river.AddWorker(workers, scanWorker)
@@ -573,7 +592,21 @@ func main() {
 		// an hourly sweep queues one send per person and channel that is owed
 		// something, and the send delivers it. No setting: both ride the
 		// existing alert switches.
-		sweepNotices := &jobs.SweepShowNoticesWorker{Pool: pool}
+		//
+		// The same sweep also asks who is owed a reminder that tickets are
+		// about to go on sale (CF-B44b), when ON_SALE_REMINDER_HOURS is set.
+		onSaleLead := time.Duration(cfg.OnSaleReminderHours) * time.Hour
+		homeFallback := jobs.FallbackLocation{
+			Latitude:    cfg.UserLatitude,
+			Longitude:   cfg.UserLongitude,
+			RadiusMiles: cfg.UserRadiusMiles,
+		}
+		if onSaleLead > 0 {
+			logger.Info("on-sale reminders enabled", "hours_before", cfg.OnSaleReminderHours)
+		} else {
+			logger.Info("on-sale reminders off", "set", "ON_SALE_REMINDER_HOURS")
+		}
+		sweepNotices := &jobs.SweepShowNoticesWorker{Pool: pool, OnSaleLead: onSaleLead, Fallback: homeFallback}
 		river.AddWorker(workers, sweepNotices)
 		noticeWorker := &jobs.SendShowNoticeWorker{
 			Pool:             pool,
@@ -585,6 +618,18 @@ func main() {
 			noticeWorker.Push = apnsClient
 		}
 		river.AddWorker(workers, noticeWorker)
+		onSaleWorker := &jobs.SendOnSaleReminderWorker{
+			Pool:             pool,
+			Sender:           emailSender,
+			UnsubscribeBase:  cfg.SiteBaseURL,
+			UnsubscribeToken: unsubscribeH.Token,
+			Lead:             onSaleLead,
+			Fallback:         homeFallback,
+		}
+		if apnsClient != nil {
+			onSaleWorker.Push = apnsClient
+		}
+		river.AddWorker(workers, onSaleWorker)
 		river.AddWorker(workers, &jobs.JanitorWorker{Pool: pool})
 		// Registered whether or not Apple is configured now, so a revocation
 		// queued while it was keeps retrying (and lands once it is again)
@@ -670,7 +715,7 @@ func main() {
 			),
 		}
 		riverClient, err = river.NewClient[pgx.Tx](riverDriver, &river.Config{
-			Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 5}},
+			Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: jobs.MaxWorkers}},
 			Workers:      workers,
 			PeriodicJobs: periodic,
 		})
@@ -910,6 +955,9 @@ func main() {
 			r.Post("/concerts/refresh", concertsH.Refresh)
 			r.Get("/location", locationH.Get)
 			r.Put("/location", locationH.Put)
+			r.Get("/cities", citiesH.List)
+			r.Post("/cities", citiesH.Post)
+			r.Delete("/cities/{id}", citiesH.Delete)
 			r.Get("/saved-concerts", savedH.List)
 			r.Post("/saved-concerts", savedH.Post)
 			r.Delete("/saved-concerts/{dedupKey}", savedH.Delete)
@@ -924,6 +972,7 @@ func main() {
 			// bounds a burst.
 			r.Get("/picks", picksH.List)
 			r.Post("/picks", picksH.Add)
+			r.Post("/picks/alerts", picksH.SetAlerts)
 			r.Delete("/picks/{attractionID}", picksH.Delete)
 			r.With(artistSearchLimiter.Middleware).Get("/picks/search", picksH.Search)
 			// Genre picks (CF-31): top-level Ticketmaster genres, capped at 5.
