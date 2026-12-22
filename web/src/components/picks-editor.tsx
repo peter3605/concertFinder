@@ -41,15 +41,21 @@ export type PickCounts = { artists: number; genres: number };
 //
 // `bells` adds an alert toggle to each picked artist (Settings). Onboarding
 // has none, and passes its one switch for all of them as `underArtists`,
-// shown once an artist is picked.
+// shown once an artist is picked. It also needs to know when an artist is
+// still being added or removed (`onArtistBusyChange`), and to stop changes
+// while it saves (`lockArtists`).
 export function PicksEditor({
   onCountsChange,
   bells = false,
   underArtists,
+  onArtistBusyChange,
+  lockArtists = false,
 }: {
   onCountsChange?: (c: PickCounts) => void;
   bells?: boolean;
   underArtists?: ReactNode;
+  onArtistBusyChange?: (busy: boolean) => void;
+  lockArtists?: boolean;
 }) {
   const [artists, setArtists] = useState<ArtistPick[]>([]);
   const [maxArtists, setMaxArtists] = useState(30);
@@ -108,15 +114,23 @@ export function PicksEditor({
     if (loaded) onCountsChange?.({ artists: artists.length, genres: genres.length });
   }, [loaded, artists.length, genres.length, onCountsChange]);
 
+  // Keys starting "a:" are artist changes.
+  function reportArtistBusy() {
+    onArtistBusyChange?.([...pending.current].some((k) => k.startsWith('a:')));
+  }
+
   async function run(key: string, fn: () => Promise<void>) {
     if (pending.current.has(key)) return;
+    if (lockArtists && key.startsWith('a:')) return;
     pending.current.add(key);
+    reportArtistBusy();
     force((n) => n + 1);
     setErr('');
     try {
       await fn();
     } finally {
       pending.current.delete(key);
+      reportArtistBusy();
       force((n) => n + 1);
     }
   }
@@ -272,7 +286,7 @@ export function PicksEditor({
                   <button
                     type="button"
                     onClick={() => removeArtist(a)}
-                    disabled={pending.current.has(`a:${a.attraction_id}`)}
+                    disabled={lockArtists || pending.current.has(`a:${a.attraction_id}`)}
                     aria-label={`Remove ${a.name}`}
                     className="shrink-0 rounded-full p-0.5 hover:bg-background/60 coarse:p-2"
                   >
@@ -308,7 +322,7 @@ export function PicksEditor({
         <ArtistSearch
           pickedIDs={pickedIDs}
           disabled={atArtistCap}
-          isPending={(id) => pending.current.has(`a:${id}`)}
+          isPending={(id) => lockArtists || pending.current.has(`a:${id}`)}
           onAdd={addArtist}
         />
         {artists.length > 0 && underArtists}

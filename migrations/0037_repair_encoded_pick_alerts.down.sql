@@ -1,0 +1,3 @@
+-- Nothing to undo. 0037 adds no schema; it only rewrites rows that matched no
+-- act. The release before it reads the repaired "tm:" rows as ordinary alerts,
+-- and putting the encoded IDs back would only break them again.

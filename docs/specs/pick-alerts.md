@@ -84,6 +84,7 @@ in full for the first time.
 
 - `GET /picks`: each pick gains `"alerts": true|false`. So does the pick `POST /picks` returns.
 - `POST /subscribed-artists/{id}`, `DELETE` likewise: unchanged. Used for one pick's alert.
+  The ID is decoded once, so `tm:X` and `tm%3AX` name the same artist (CF-B42d).
 - `POST /picks/alerts` `{"enabled": true}`: turns alerts on for every current pick.
   200 `{"alerts": <how many picks now have alerts>}`. All or nothing: if the 500 cap would be passed,
   409 and nothing changes. `{"enabled": false}` turns them all off. A missing `enabled` is a 400.

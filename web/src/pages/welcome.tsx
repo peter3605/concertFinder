@@ -236,6 +236,10 @@ function PicksStep({ onDone }: { onDone: () => void }) {
   const onCounts = useCallback((c: PickCounts) => setCounts(c), []);
   const [alerts, setAlerts] = useState(false);
   const [busy, setBusy] = useState(false);
+  // An artist still being added or removed. "All picks" is whatever the server
+  // holds when finish() asks, so Continue waits for it, and the editor takes
+  // no artist changes while finish() runs (CF-B42d).
+  const [artistBusy, setArtistBusy] = useState(false);
   // Alerts are on and there is nowhere to send them: ask before the feed.
   const [asking, setAsking] = useState(false);
   const { auth } = useAuth();
@@ -295,6 +299,8 @@ function PicksStep({ onDone }: { onDone: () => void }) {
     <StepCard description="Pick artists, genres, or both. Your feed shows their upcoming concerts near you, and you can change these in Settings.">
       <PicksEditor
         onCountsChange={onCounts}
+        onArtistBusyChange={setArtistBusy}
+        lockArtists={busy}
         underArtists={
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor="pick-alerts">Alert me when my artists add a show near me</Label>
@@ -302,7 +308,7 @@ function PicksStep({ onDone }: { onDone: () => void }) {
           </div>
         }
       />
-      <Button onClick={finish} disabled={!any || busy}>
+      <Button onClick={finish} disabled={!any || busy || artistBusy}>
         {busy ? 'Saving…' : any ? 'Show my concerts' : 'Pick at least one artist or genre'}
       </Button>
     </StepCard>

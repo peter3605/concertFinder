@@ -30,7 +30,9 @@ widget App ID first).
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B42d. Then CF-B42c, CF-B44, CF-B48b.
+- Current task: CF-B42c. Then CF-B44, CF-B48b.
+- CF-B42d passed first time (1095 Go tests, migration 0037; next is 0038). For CF-B44's site part: the stale comment in `toggleAlert`
+  (`CF-B42d-review.md`, Should fix).
 - CF-B42b passed first time (1086 Go tests). It turned up an old bug: the site's card and /subscribe bells send `tm%3A<id>`, the server
   stores it undecoded, and it matches no act. Added CF-B42d for it, with the review's onboarding race. Server decodes, 0037 repairs.
 - CF-B47d blocked again after round 3: polling fixed and tested, but the final review found `openEvent` ignores cities. Stash 94e1a3b.

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -34,13 +35,35 @@ type subscribeRequest struct {
 	DisplayName string `json:"display_name,omitempty"`
 }
 
+// artistIDParam is the {artistID} segment, decoded exactly once (CF-B42d).
+// chi routes on URL.RawPath when net/http kept one, so the parameter is then
+// still escaped: the site's encodeURIComponent("tm:X") arrives as "tm%3AX",
+// which was stored as it came and matched no act. Without a RawPath the
+// router saw the already-decoded path, and decoding that again would turn a
+// literal percent sign into something else.
+func artistIDParam(r *http.Request) (string, error) {
+	id := chi.URLParam(r, "artistID")
+	if r.URL.RawPath != "" {
+		decoded, err := url.PathUnescape(id)
+		if err != nil {
+			return "", err
+		}
+		id = decoded
+	}
+	return strings.TrimSpace(id), nil
+}
+
 func (h *SubscribedArtistsHandler) Post(w http.ResponseWriter, r *http.Request) {
 	u, ok := auth.UserFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	artistID := strings.TrimSpace(chi.URLParam(r, "artistID"))
+	artistID, err := artistIDParam(r)
+	if err != nil {
+		http.Error(w, "artist_id is not a valid escape", http.StatusBadRequest)
+		return
+	}
 	if artistID == "" {
 		http.Error(w, "artist_id required", http.StatusBadRequest)
 		return
@@ -81,7 +104,11 @@ func (h *SubscribedArtistsHandler) Delete(w http.ResponseWriter, r *http.Request
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	artistID := strings.TrimSpace(chi.URLParam(r, "artistID"))
+	artistID, err := artistIDParam(r)
+	if err != nil {
+		http.Error(w, "artist_id is not a valid escape", http.StatusBadRequest)
+		return
+	}
 	if artistID == "" {
 		http.Error(w, "artist_id required", http.StatusBadRequest)
 		return
