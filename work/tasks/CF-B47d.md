@@ -49,3 +49,9 @@ None.
   any other) goes through one function that stops polling and then starts the new read, so no path can leave an old loop holding
   `pollTask`. The tester's six tests pass unchanged. You may make the poll interval injectable (default unchanged) so these tests
   stop waiting 10 s; they stay as written otherwise. Check every caller of `pollTask` and every exit of the loop again.
+- Fix round 3, the last (Peter allowed it 2026-12-21, for the polling path only; `work/reports/CF-B47d-test.md`, Round 3). The work was
+  stashed and is applied again, uncommitted, on top of CF-B48. In `FeedModel.applyCities`, stop polling and clear whenever the
+  selection the *request* carries changes (`requestSelection` before and after), not only when `citySelection` moves. Then check
+  every other way `requestSelection` can change without going through `changeSelection` (the cities list loading, failing or
+  turning unavailable). `addingTheFirstCityDuringAPollKeepsPolling` and `removingTheLastCityWhileOnAllDuringAPollKeepsPolling` pass
+  unchanged, and so does every other test. Nothing else changes in this round.

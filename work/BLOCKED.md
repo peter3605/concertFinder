@@ -53,15 +53,16 @@ is a decision; the orchestrator does not reopen it.
 
 ## Blocked tasks
 
-- **CF-B47d, other cities in the iOS app. Stash `CF-B47d blocked`, sha `8be28c50593bcefb2c0401b7a220cb0b40a3d573` (iOS code and
-  tests only; brief and reports committed).** Everything passes except one polling path: when an account adds its first city,
-  or removes its last while viewing "All", during a feed poll, the request switches between the plain feed and `cities=all` but
-  the selection does not change, so the old poll is not stopped and the feed stays "refreshing" without polling. Two tests
-  show it (`addingTheFirstCityDuringAPollKeepsPolling`, `removingTheLastCityWhileOnAllDuringAPollKeepsPolling`). Fix, in
-  `FeedModel.applyCities`: stop polling and clear whenever the *request* selection changes, not only `citySelection`
-  (`work/reports/CF-B47d-test.md`, Round 3). Asking: allow a third fix round? Recommended yes; it is a few lines. The server
-  and site parts (CF-B47a to c) are committed and need nothing from the app; 1.3.0 ships without this.
-  Answer (2026-12-21): yes, a third fix round, for the polling path only.
+- **CF-B47d, other cities in the iOS app. Stash `CF-B47d blocked (round 3)`, sha `94e1a3baedf695d79ee61b16e66fb0c719d8e540`** (iOS
+  code and tests; replaces the older `8be28c5`). The polling path is fixed and the tester passed everything (265 tests). The final
+  review then found another bug, which it had missed the first time: for an account with extra cities, tapping an alert for a show in
+  an extra city while the app is closed shows "missing" instead of the show, because `FeedModel.openEvent` loads the feed before the
+  cities are read. The same happens with the app open and one city chosen, and sometimes for a home show.
+  The fix is known and small (`work/reports/CF-B47d-review.md`, Round 2), with one "Should fix" beside it (a 404 during
+  pull-to-refresh can leave an empty feed). Your answer allowed round 3 for polling only, so it stops here.
+  **Asking:** allow a fourth round for those two items? Recommended yes. Until then 1.3.0 has no cities screen, and an alert for an
+  extra city (added on the site) opens the same banner in the app, as it would in 1.2.0.
+  Answer:
 
 - **2026-12-21, CF-B46, decided, reversible:** for Spotify accounts the small and Lock Screen widgets show the venue, not the
   artist, because the Spotify logo does not fit at its minimum size; the medium one shows the artist with the logo

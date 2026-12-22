@@ -30,7 +30,9 @@ widget App ID first).
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B47d, fix round 3 (Peter allowed it): stash 8be28c5. Then CF-B42b, CF-B42c, CF-B44, CF-B48b.
+- Current task: CF-B42b (brief written in the first run). Then CF-B42c, CF-B44, CF-B48b.
+- CF-B47d blocked again after round 3: polling fixed and tested, but the final review found `openEvent` ignores cities. Stash 94e1a3b.
+- iOS full run: 438 s without CF-B47d's last tests, 508 s with; the limit is 600 s. With CF-B47d stashed it is far shorter.
 - Second run done: CF-B42a passed after round 3 (1085 Go tests, migration 0036; next is 0037). Its stash 85d4514 is committed now
   and can be dropped. For CF-B44: split the coverage rule out of `notifyAlerts` before adding to it (`CF-B42a-review.md`, Round 2).
 

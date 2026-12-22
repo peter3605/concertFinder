@@ -56,3 +56,13 @@ Changed (ios/ConcertFinder/Features/Feed/FeedModel.swift only; no test touched):
 - Poll interval not made injectable (tests unchanged, so nothing would use it).
 Checks: scripts/ios-test.sh (full, once): 253 tests passed, last line "== ios checks passed". scripts/test.sh not run (no change outside ios/).
 Tests changed or removed: none. Deviations: none.
+
+## Fix round 3
+
+Status: DONE
+Changed (ios/ConcertFinder/Features/Feed/FeedModel.swift only; no test touched):
+- `applyCities` compares `requestSelection` before and after; when it moves (first city added, last removed while on All, chosen city gone, list turning unavailable) it stops polling and clears the feed, through the new `abandonSelection()`, which `changeSelection` (`select`, `cityGone`) also uses. Its unused return value is gone.
+- Other ways `requestSelection` can change, checked: the cities list loading or turning unavailable both go through `applyCities`; a failed read changes nothing; `reset()` stops polling itself and bumps the session generation. No other write to `cities` or `citySelection`.
+- Side effect: at launch, an account with cities now drops the plain disk entry once the cities load, so the entry filed under All can be restored instead.
+Checks: scripts/ios-test.sh (full): 262 tests passed, last line "== ios checks passed". scripts/test.sh not run (no change outside ios/).
+Tests changed or removed: none; addingTheFirstCityDuringAPollKeepsPolling and removingTheLastCityWhileOnAllDuringAPollKeepsPolling pass unchanged. Deviations: none.

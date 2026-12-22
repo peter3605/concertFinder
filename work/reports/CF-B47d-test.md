@@ -83,3 +83,26 @@ Failures:
 
 Beyond the brief: same as round 1, none new.
 Notes: Each poll test still takes about 25s (10s interval), so CitiesWireTests takes about 340s. The "failed to connect 127.0.0.1" lines come from the host app and fail no test.
+
+## Round 4 (after fix round 3)
+
+Status: PASS
+Checks: scripts/ios-test.sh (full, final, with my new tests): 265 tests passed, last line "== ios checks passed". It took 508 s.
+        scripts/ios-test.sh (full, before my tests): 262 tests passed, last line "== ios checks passed". It took 438 s.
+        scripts/test.sh not run (no change outside ios/)
+
+Fix checked:
+- The implementer changed no city test: CitiesTests.swift was identical to the copy in the "CF-B47d blocked" stash before I added to it. Both round 3 failures (addingTheFirstCityDuringAPollKeepsPolling, removingTheLastCityWhileOnAllDuringAPollKeepsPolling) pass unchanged, as do all earlier tests. So every "Done when" item is now met; the tests for each are listed in round 1.
+- By reading: `cities` and `citySelection` are written only in `applyCities`, `changeSelection` and `reset()`. The first two stop polling whenever `requestSelection` moves, `reset()` always does, and every caller then reads the feed again. A failed cities read changes nothing.
+
+Tests added (CitiesTests.swift, a new extension at the end), all pass:
+- aCitiesReadThatMovesTheRequestKeepsPolling: the feed's own cities read moves the request, with a poll in flight, plain to All and All to plain (list turned unavailable); then a chosen city's 404 on refresh followed by an unavailable list (city to All to plain, no poll in flight). Each time exactly one poll runs in the next interval, for the new request
+- aPlainFeedOnDiskGoesOnceTheCitiesAreKnown and aFailedCitiesReadKeepsThePlainFeedOnDisk: the launch side effect, below
+
+Launch side effect: safe, but not quite as the implementer describes it. The disk holds one entry, so when a plain feed was restored there is normally no All entry to restore instead. What happens is that the home-only feed shows until the cities load, then the screen is empty until the feed read answers. If that read fails, the user sees the "couldn't load" screen with "Try again", where the old home shows stayed before this round. It needs a plain entry on disk for an account with cities (a city added on the site, or an earlier failed cities read). It fits the brief's rule that a restored feed never shows the wrong selection, and it settles round 1's second "Beyond the brief" item.
+
+Failures: none
+Beyond the brief:
+- (minor, by reading, not tested) A cities read already in flight when a city is added on the Location screen can answer with the old list and hide the new city from the feed until the feed next appears. Polling is not affected.
+- Round 1's other minor items still stand, and `lastStamp`/`stamp` are still there (round 2).
+Notes: The full run leaves about 90 s of the 600 s foreground limit. My tests add 44 s of the 70 s difference, nearly all in one test that waits on the real 10 s poll interval; the rest is build and UI-test variation. An injectable interval (allowed in fix round 2, not done) would win most of the polling tests' time back; do it before adding more of them. Looks were not checked on a simulator.
