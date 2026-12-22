@@ -33,7 +33,19 @@ is a decision; the orchestrator does not reopen it.
   room for a third city. Caps are yours, so Spotify accounts keep one city; picks-only and genre-only accounts may add two.
   `docs/decisions/0003-extra-cities-without-spotify.md`. To change it: raise the cap, or allow one extra city for Spotify accounts.
 
+- **2026-12-21, from CF-B47d: groom a story?** An account with extra cities gets no stored feed at app launch until the cities
+  list loads (offline: nothing until online). Safe, never the wrong city's shows. Fix would store the last selection on device.
+
 ## Blocked tasks
+
+- **CF-B47d, other cities in the iOS app. Stash `CF-B47d blocked`, sha `8be28c50593bcefb2c0401b7a220cb0b40a3d573` (iOS code and
+  tests only; brief and reports committed).** Everything passes except one polling path: when an account adds its first city,
+  or removes its last while viewing "All", during a feed poll, the request switches between the plain feed and `cities=all` but
+  the selection does not change, so the old poll is not stopped and the feed stays "refreshing" without polling. Two tests
+  show it (`addingTheFirstCityDuringAPollKeepsPolling`, `removingTheLastCityWhileOnAllDuringAPollKeepsPolling`). Fix, in
+  `FeedModel.applyCities`: stop polling and clear whenever the *request* selection changes, not only `citySelection`
+  (`work/reports/CF-B47d-test.md`, Round 3). Asking: allow a third fix round? Recommended yes; it is a few lines. The server
+  and site parts (CF-B47a to c) are committed and need nothing from the app; 1.3.0 ships without this.
 
 - **CF-B44, on-sale reminders.** Not started: it builds on CF-B42a's alerts, which are blocked (below). Decision 0002 already
   covers its notice record. It also needs Ticketmaster's `sales.public` and `sales.presales` fields read from the docs; the

@@ -83,3 +83,4 @@ In this order. If 1.1.0 is still in review, wait for it first.
 - [ ] CF-B47 (before or at merge): read the privacy sentence on the site and in the app (up to three places). It is a draft.
 - [ ] CF-B47: on a test account without Spotify, add two cities on the site. Good: "All" shows shows from every city with no
   duplicates, each city alone shows its own, removing one takes its shows away. The next weekly digest covers all three.
+- [ ] CF-B47: the app part (CF-B47d) is blocked and not in 1.3.0: the app shows the home city only, as before, for every account.

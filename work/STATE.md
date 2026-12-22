@@ -12,7 +12,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B47d, implementing
+- Current task: CF-B48, to brief (CF-B47d blocked)
 - Fix round: 0
 
 ## Merge pieces
@@ -44,6 +44,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B47a: passed after 1 round (1019 Go tests). Two should-fix items carried into CF-B47b.
 - CF-B47b: passed after 1 round (1036 Go, 218 iOS tests).
 - CF-B47c: passed after 1 round (site, checked by reading; no test runner).
+- CF-B47d: blocked after 2 fix rounds; polling stops when the first city is added or the last removed during a poll. Stash 8be28c5.
 
 ## Decisions and plan changes
 
