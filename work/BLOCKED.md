@@ -14,11 +14,12 @@ is a decision; the orchestrator does not reopen it.
 
 - **2026-12-21, CF-B42a: allow a third fix round?** One small, known fix is left (below) and the two rounds are
   used. Holding on it: CF-B42b (site), CF-B42c (app) and CF-B44 (on-sale reminders). Recommended: yes.
-  Answer:
+  Answer (2026-12-21): yes, a third fix round, for the timeout rule only. Renumber the stashed migration to the next free number first. Then CF-B42b, CF-B42c and CF-B44 as planned.
 
 - **2026-12-21, from CF-B43a: groom a story?** When a show moves to another room, or its venue is renamed, on the same
   day, it gets a new `dedup_key` and a save stays on the old row, which still looks live. CF-B43 only follows
   shows that change day. Assumed: left as it is today.
+  Answer (2026-12-21): leave it.
 
 - **2026-12-21, refused, nothing to do:** the CF-B43a tester's two shell reads of a saved tool output under
   `~/.claude/projects` were denied by the settings. It read the same code in the repo instead.
@@ -27,14 +28,17 @@ is a decision; the orchestrator does not reopen it.
   were denied by the settings. It read the same diff from the repo.
 - **2026-12-21, from CF-B45a: groom a story?** A show whose Ticketmaster listings are all canceled still reads as on when
   a row found on an artist's own site sits beside it (feed and share page). Assumed: left as it is.
+  Answer (2026-12-21): Peter will groom it.
 
 - **2026-12-21, CF-B47, decided, reversible: extra cities only for accounts without Spotify.** A Spotify profile costs
   ~200 Ticketmaster calls per extra city, and the per-user cap of 700 (a cold scan of 400 plus one location change) has no
   room for a third city. Caps are yours, so Spotify accounts keep one city; picks-only and genre-only accounts may add two.
   `docs/decisions/0003-extra-cities-without-spotify.md`. To change it: raise the cap, or allow one extra city for Spotify accounts.
+  Answer (2026-12-21): keep it.
 
 - **2026-12-21, from CF-B47d: groom a story?** An account with extra cities gets no stored feed at app launch until the cities
   list loads (offline: nothing until online). Safe, never the wrong city's shows. Fix would store the last selection on device.
+  Answer (2026-12-21): leave it.
 
 ## Blocked tasks
 
@@ -46,6 +50,7 @@ is a decision; the orchestrator does not reopen it.
   `FeedModel.applyCities`: stop polling and clear whenever the *request* selection changes, not only `citySelection`
   (`work/reports/CF-B47d-test.md`, Round 3). Asking: allow a third fix round? Recommended yes; it is a few lines. The server
   and site parts (CF-B47a to c) are committed and need nothing from the app; 1.3.0 ships without this.
+  Answer (2026-12-21): yes, a third fix round, for the polling path only.
 
 - **CF-B44, on-sale reminders.** Not started: it builds on CF-B42a's alerts, which are blocked (below). Decision 0002 already
   covers its notice record. It also needs Ticketmaster's `sales.public` and `sales.presales` fields read from the docs; the

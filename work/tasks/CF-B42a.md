@@ -95,12 +95,19 @@ None removed.
     from that scan. An unpicked artist seen only in a genre listing still gets one.
   - Correct `docs/design.md` and the `CLAUDE.md` bullet where they describe coverage.
 
-## To resume (blocked 2026-12-21; needs Peter's yes to a third fix round, `work/BLOCKED.md`)
-1. Apply the stash; renumber migration 0033 if that number is taken.
-2. In `searchOne`, an error is the scan's own cleanup only when `ctx.Err() != nil`. Any other failed fetch, a
-   client timeout included, logs and records the target as failed. Record a listing that is not complete too.
-3. Decided, spec "Covered" to be amended with it: when a page of a genre listing fails, artists seen only through
-   genre listings are not covered by that scan.
-4. Retest, then review: the reviewer has not seen fix round 2.
-Left for later, not part of this task: a pick whose listing runs past one page (100 events) keeps scans incomplete,
-so bells without a baseline stay silent; a Spotify artist's bell goes quiet once that artist is also picked (CF-30).
+- Fix round 3, the last (Peter allowed it 2026-12-21, for the timeout rule only). The work was stashed at e0d0df4 and has been
+  applied on top of CF-B43 to CF-B48; some files hold conflict markers. Do, in this order:
+  1. **Merge.** Resolve every conflict, keeping both sides' behaviour: `rg -n '^(<<<<<<<|=======|>>>>>>>)'` must find none. Read
+     `docs/specs/show-status.md`, `docs/specs/cities.md` ("Scans and jobs") and the two "With ..." paragraphs now in
+     `docs/specs/pick-alerts.md`, "Scan". Check files that merged cleanly too: anything CF-B43/B47 added that reads or
+     writes snapshots, subscriptions or the notify step must still agree with this task.
+  2. **Renumber** the migration to 0036, both files, and every mention of 0033 that means this one (comments, tests, docs).
+     CF-B43's 0033 stays. Set "the next is" in `docs/conventions.md` to 0037.
+  3. **The timeout rule.** In `searchOne`, an error is the scan's own cleanup only when `ctx.Err() != nil`. Any other failed
+     resolve or fetch, a client timeout included, logs and records the target as failed.
+     `TestTimedOutLookupIsNotCoveredByACompleteScan` passes unchanged.
+  4. **Tests for the merge**, through the real step: a canceled show by a baselined artist gives no job and is announced when it
+     returns to normal; one seen before the baseline is noted and not announced on return; a new extra city's first complete
+     scan announces nothing and its next new show is announced.
+  Not in this round (Peter's scope): the genre listing whose later page fails, listings cut at a page cap, and the two
+  notes under "Beyond the brief" in the test report. The orchestrator logs them.

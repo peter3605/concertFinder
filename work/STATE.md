@@ -3,7 +3,7 @@
 The orchestrator keeps this file current and rewrites it after every task. After a compaction or a
 restart, this file and `PLAN.md` are the source of truth, not the conversation.
 
-## Summary
+## Summary (of the first run; a second run started 2026-12-21, see "Now")
 
 Run finished 2026-12-21. Every task in `PLAN.md` is done or blocked. Draft PR #130; nothing merged.
 
@@ -30,8 +30,9 @@ widget App ID first).
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: none; run finished
-- Fix round: 0
+- Current task: CF-B42a, fix round 3 (Peter allowed it): stash 85d4514 applied on e704e57's tree. Order after it: CF-B47d
+  (stash 8be28c5, third round), CF-B42b, CF-B42c, CF-B44, CF-B48b.
+- The stashes stay until their task is committed.
 
 ## Merge pieces
 
