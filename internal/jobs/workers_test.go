@@ -151,11 +151,11 @@ func (s *recordingStore) UpsertConcerts(ctx context.Context, rows []db.ConcertRo
 	return nil
 }
 
-func (s *recordingStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) error {
+func (s *recordingStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) (bool, error) {
 	s.snapCtxErr = ctx.Err()
 	_, s.snapHasTime = ctx.Deadline()
 	s.snapshots = append(s.snapshots, snap)
-	return nil
+	return true, nil
 }
 
 // The scan whose results are most worth keeping is the cold one that spent its
@@ -169,7 +169,7 @@ func TestPersistScanWritesOnAnExpiredScanContext(t *testing.T) {
 
 	store := &recordingStore{}
 	snap := db.ConcertSnapshot{LocationKey: "39.2904,-76.6122,50", DedupKeys: []string{"dk1"}}
-	if err := persistScan(ctx, store, []db.ConcertRow{{DedupKey: "dk1"}}, snap); err != nil {
+	if _, err := persistScan(ctx, store, []db.ConcertRow{{DedupKey: "dk1"}}, snap); err != nil {
 		t.Fatalf("persistScan: %v", err)
 	}
 

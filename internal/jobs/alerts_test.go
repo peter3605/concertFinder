@@ -113,7 +113,7 @@ func (e *alertEnv) store(loc concerts.Location, found []concerts.Concert, comple
 		e.t.Fatal(err)
 	}
 	refs := mustJSON(concerts.RefsOf(found))
-	if err := db.UpsertConcertSnapshot(ctx, e.pool, db.ConcertSnapshot{
+	if err := upsertSnapshot(ctx, e.pool, db.ConcertSnapshot{
 		UserID: e.user.ID, LocationKey: LocationKey(loc), DedupKeys: keys, ComputedAt: computedAt,
 		Complete: complete, ArtistRefs: refs,
 	}); err != nil {

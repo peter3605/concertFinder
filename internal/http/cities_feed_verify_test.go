@@ -209,7 +209,7 @@ func TestFeedCitiesTopLevelComputedAtAndHorizon(t *testing.T) {
 		at      time.Time
 		horizon string
 	}{{homePlace, newer, "2027-03-01"}, {cityPlace, older, "2027-02-01"}} {
-		if err := db.UpsertConcertSnapshot(context.Background(), e.pool, db.ConcertSnapshot{
+		if err := upsertSnapshot(context.Background(), e.pool, db.ConcertSnapshot{
 			UserID: user, LocationKey: jobs.LocationKey(s.loc), DedupKeys: []string{}, ComputedAt: s.at,
 			Complete: true, ArtistRefs: []byte(`{}`), GenreHorizon: s.horizon,
 		}); err != nil {
@@ -273,7 +273,7 @@ func (e *feedCitiesEnv) snapshotAt(user uuid.UUID, loc concerts.Location, at tim
 		refs[c.DedupKey] = concerts.ArtistRef{ID: "u1:" + c.Artist.Name, Name: c.Artist.Name, Genres: c.Artist.Genres}
 	}
 	raw, _ := json.Marshal(refs)
-	if err := db.UpsertConcertSnapshot(context.Background(), e.pool, db.ConcertSnapshot{
+	if err := upsertSnapshot(context.Background(), e.pool, db.ConcertSnapshot{
 		UserID: user, LocationKey: jobs.LocationKey(loc), DedupKeys: keys, ComputedAt: at, Complete: true, ArtistRefs: raw,
 	}); err != nil {
 		e.t.Fatal(err)

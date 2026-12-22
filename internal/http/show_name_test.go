@@ -44,7 +44,7 @@ func TestShowPageNamesTheArtistAsTicketmasterDoes(t *testing.T) {
 				t.Fatalf("scan found %d shows, err %v", len(found), err)
 			}
 			userID, _ := newPicksUser(t, pool, loc)
-			if err := jobs.PersistScanResults(ctx, pool, userID, loc, found, true, nil); err != nil {
+			if err := jobs.PersistScanResults(ctx, pool, userID, loc, jobs.FallbackLocation(loc), found, true, nil); err != nil {
 				t.Fatal(err)
 			}
 

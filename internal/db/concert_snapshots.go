@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -85,10 +86,87 @@ func HasAnyConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.
 	return ok, err
 }
 
+// lockUserPlaces takes the lock that orders every snapshot write against
+// DeleteUserCity (CF-B49): both hold the person's users row until commit. Only
+// they take it; adding a city or changing home does not, and is not ordered
+// against a snapshot write. It must be the transaction's first statement, so
+// what is read next is what the previous holder committed. NO KEY UPDATE, not
+// UPDATE, which would also block every insert with a foreign key to users.
+// Reports false when there is no such user.
+func lockUserPlaces(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (bool, error) {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID).Scan(&id)
+	if errors.Is(err, ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// userPlaceKeys returns the location keys of the person's home and cities, and
+// whether they have a saved home. locationKey is jobs.LocationKey's: one
+// formatter.
+func userPlaceKeys(ctx context.Context, tx pgx.Tx, userID uuid.UUID, locationKey func(UserCity) string) (map[string]bool, bool, error) {
+	rows, err := tx.Query(ctx, `
+SELECT false, latitude, longitude, radius_miles FROM user_cities WHERE user_id = $1
+UNION ALL
+SELECT true, latitude, longitude, radius_miles FROM user_locations WHERE user_id = $1`, userID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	keys, hasHome := map[string]bool{}, false
+	for rows.Next() {
+		var home bool
+		c := UserCity{UserID: userID}
+		if err := rows.Scan(&home, &c.Latitude, &c.Longitude, &c.RadiusMiles); err != nil {
+			return nil, false, err
+		}
+		keys[locationKey(c)] = true
+		hasHome = hasHome || home
+	}
+	return keys, hasHome, rows.Err()
+}
+
+// writeSnapshot runs one snapshot write for (userID, key) only while that key
+// is a current place of the user's: home, one of their cities, or, with no
+// saved home, fallbackKey, where such a person is scanned and read. The lock,
+// the check and the write share a transaction, so a city cannot be deleted
+// between them. Reports whether it wrote.
+func writeSnapshot(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, key string,
+	locationKey func(UserCity) string, fallbackKey, q string, args ...any) (bool, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	found, err := lockUserPlaces(ctx, tx, userID)
+	if err != nil || !found {
+		return false, err
+	}
+	keys, hasHome, err := userPlaceKeys(ctx, tx, userID, locationKey)
+	if err != nil {
+		return false, err
+	}
+	if !keys[key] && (hasHome || key != fallbackKey) {
+		return false, nil
+	}
+	if _, err := tx.Exec(ctx, q, args...); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // UpsertConcertSnapshot stores or refreshes a snapshot row. computed_at is
 // caller-supplied so the writer (the scan worker) can stamp it at the
 // moment the scan finished rather than the moment the row was written.
-func UpsertConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, s ConcertSnapshot) error {
+//
+// It writes nothing, and reports false, when the snapshot's place is no longer
+// the user's (CF-B49, writeSnapshot): a scan outlives the city it was for.
+func UpsertConcertSnapshot(ctx context.Context, pool *pgxpool.Pool, s ConcertSnapshot,
+	locationKey func(UserCity) string, fallbackKey string) (bool, error) {
 	const q = `
 INSERT INTO user_concert_snapshots (user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, genre_horizon, failed_artists, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::jsonb, '{}'::jsonb), NULLIF($8::text, ''), COALESCE($9::text[], '{}'), now())
@@ -102,8 +180,8 @@ ON CONFLICT (user_id, location_key) DO UPDATE SET
   failed_artists = EXCLUDED.failed_artists,
   updated_at  = now()
 `
-	_, err := pool.Exec(ctx, q, s.UserID, s.LocationKey, s.DedupKeys, s.ComputedAt, s.Complete, s.RetryAfter, nullableJSON(s.ArtistRefs), s.GenreHorizon, s.FailedArtists)
-	return err
+	return writeSnapshot(ctx, pool, s.UserID, s.LocationKey, locationKey, fallbackKey, q,
+		s.UserID, s.LocationKey, s.DedupKeys, s.ComputedAt, s.Complete, s.RetryAfter, nullableJSON(s.ArtistRefs), s.GenreHorizon, s.FailedArtists)
 }
 
 // MarkSnapshotQuotaWait records that a scan for (user, location) is waiting
@@ -123,7 +201,11 @@ ON CONFLICT (user_id, location_key) DO UPDATE SET
 // refreshing: true that the client's bounded poll gives up on, and makes a
 // manual refresh a 429 instead of a click that dedupes into a job that is
 // sleeping.
-func MarkSnapshotQuotaWait(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, locationKey string, until time.Time) error {
+//
+// Like UpsertConcertSnapshot it writes nothing, and reports false, for a place
+// that is no longer the user's (CF-B49).
+func MarkSnapshotQuotaWait(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, key string, until time.Time,
+	locationKey func(UserCity) string, fallbackKey string) (bool, error) {
 	const q = `
 INSERT INTO user_concert_snapshots (user_id, location_key, dedup_keys, computed_at, complete, retry_after, artist_refs, updated_at)
 VALUES ($1, $2, '{}', now(), false, $3, '{}'::jsonb, now())
@@ -131,8 +213,7 @@ ON CONFLICT (user_id, location_key) DO UPDATE SET
   retry_after = GREATEST(user_concert_snapshots.retry_after, EXCLUDED.retry_after),
   updated_at  = now()
 `
-	_, err := pool.Exec(ctx, q, userID, locationKey, until)
-	return err
+	return writeSnapshot(ctx, pool, userID, key, locationKey, fallbackKey, q, userID, key, until)
 }
 
 // nullableJSON passes an empty body as SQL NULL, so the COALESCE above turns

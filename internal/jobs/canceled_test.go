@@ -80,7 +80,7 @@ func TestDigestLeavesOutACanceledShowAndAnnouncesItIfItReturns(t *testing.T) {
 			keys[i] = c.DedupKey
 		}
 		refs, _ := json.Marshal(concerts.RefsOf(cs))
-		if err := db.UpsertConcertSnapshot(e.ctx, e.pool, db.ConcertSnapshot{
+		if err := upsertSnapshot(e.ctx, e.pool, db.ConcertSnapshot{
 			UserID: u, LocationKey: LocationKey(loc), DedupKeys: keys, ComputedAt: e.now, Complete: true, ArtistRefs: refs,
 		}); err != nil {
 			t.Fatal(err)

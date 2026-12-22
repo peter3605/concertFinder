@@ -123,6 +123,10 @@ type ScanConcertsWorker struct {
 	// Ledger issues the per-user daily quota reservations this scan spends
 	// (design §8.3). Nil = no enforcement.
 	Ledger *rate.Ledger
+	// Fallback is the current place of a person with no saved location, which
+	// is where they are scanned. Unset, their scans write no snapshot and
+	// their feed stays empty, with no error (CF-B49).
+	Fallback FallbackLocation
 }
 
 // ScanMaxAttempts bounds river's retries for a scan. River's default is 25,
@@ -254,8 +258,16 @@ func (w *ScanConcertsWorker) Work(ctx context.Context, job *river.Job[ScanConcer
 	// Persist partial results too — a half-filled page beats an empty one —
 	// but record that they're partial so the SWR handler keeps treating the
 	// snapshot as stale instead of sitting on it for the full window.
-	if err := persistScanResults(ctx, w.Pool, user.ID, loc, found, incomplete == nil, retryAfter, genreHorizon, failed); err != nil {
+	wrote, err := persistScanResults(ctx, w.Pool, user.ID, loc, w.Fallback, found, incomplete == nil, retryAfter, genreHorizon, failed)
+	if err != nil {
 		return err
+	}
+	if !wrote {
+		// The place was removed while this scan was queued or running
+		// (CF-B49). Nothing is owed for it: no alerts, no baselines, and no
+		// retry even when the scan was incomplete.
+		slog.Info("scan_concerts: place no longer current, snapshot not written", "user", user.ID)
+		return nil
 	}
 	// Quota accounting goes on the success line too (read before the deferred
 	// Release zeroes it). A secondary-source refusal does not make a scan incomplete
@@ -331,11 +343,17 @@ func (w *ScanConcertsWorker) waitForSpotifyQuota(ctx context.Context, user db.Us
 	loc := concerts.Location{Latitude: args.Latitude, Longitude: args.Longitude, RadiusMiles: args.RadiusMiles}
 	markCtx, cancel := detached(ctx, persistBudget)
 	defer cancel()
-	if err := db.MarkSnapshotQuotaWait(markCtx, w.Pool, user.ID, LocationKey(loc), now.Add(d)); err != nil {
+	wrote, err := db.MarkSnapshotQuotaWait(markCtx, w.Pool, user.ID, LocationKey(loc), now.Add(d), cityKey, fallbackKey(w.Fallback))
+	switch {
+	case err != nil:
 		// The snooze matters more than the marker: without the marker the
 		// read path over-reports refreshing, without the snooze the scan is
 		// lost. Log and snooze anyway.
 		slog.Warn("scan_concerts: recording spotify quota wait failed", "user", user.ID, "err", err)
+	case !wrote:
+		// No snooze: there is nothing left to scan for (CF-B49).
+		slog.Info("scan_concerts: place no longer current, not waiting on spotify quota", "user", user.ID)
+		return nil
 	}
 	slog.Info("scan_concerts snoozed: spotify quota exceeded", "user", user.ID, "location", LocationKey(loc), "snooze", d)
 	return river.JobSnooze(d)
@@ -355,26 +373,30 @@ func (w *ScanConcertsWorker) waitForSpotifyQuota(ctx context.Context, user db.Us
 // Exported so a test can drive the real write path for two users colliding
 // on one dedup_key without standing up the Spotify and Ticketmaster halves
 // of a scan.
-func PersistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, found []concerts.Concert, complete bool, retryAfter *time.Time) error {
-	return persistScanResults(ctx, pool, userID, loc, found, complete, retryAfter, "", nil)
+func PersistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, fallback FallbackLocation, found []concerts.Concert, complete bool, retryAfter *time.Time) error {
+	_, err := persistScanResults(ctx, pool, userID, loc, fallback, found, complete, retryAfter, "", nil)
+	return err
 }
 
-func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, found []concerts.Concert, complete bool, retryAfter *time.Time, genreHorizon string, failed []string) error {
+// persistScanResults reports whether the snapshot was written; it is not when
+// the place is no longer the user's (CF-B49). The shared rows are written
+// either way: they belong to nobody.
+func persistScanResults(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID, loc concerts.Location, fallback FallbackLocation, found []concerts.Concert, complete bool, retryAfter *time.Time, genreHorizon string, failed []string) (bool, error) {
 	dedupKeys := make([]string, len(found))
 	rows := make([]db.ConcertRow, len(found))
 	for i, c := range found {
 		row, err := concerts.RowOf(c)
 		if err != nil {
-			return err
+			return false, err
 		}
 		rows[i] = row
 		dedupKeys[i] = c.DedupKey
 	}
 	artistRefs, err := json.Marshal(concerts.RefsOf(found))
 	if err != nil {
-		return err
+		return false, err
 	}
-	return persistScan(ctx, poolStore{pool: pool}, rows, db.ConcertSnapshot{
+	return persistScan(ctx, poolStore{pool: pool, fallback: fallback}, rows, db.ConcertSnapshot{
 		UserID:        userID,
 		LocationKey:   LocationKey(loc),
 		DedupKeys:     dedupKeys,
@@ -457,12 +479,15 @@ func detached(ctx context.Context, d time.Duration) (context.Context, context.Ca
 // still writes, which is the whole point of the step existing separately.
 type concertStore interface {
 	UpsertConcerts(ctx context.Context, rows []db.ConcertRow) error
-	UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) error
+	UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) (bool, error)
 }
 
 // poolStore is the production concertStore — the package-level db helpers
 // bound to the worker's pool.
-type poolStore struct{ pool *pgxpool.Pool }
+type poolStore struct {
+	pool     *pgxpool.Pool
+	fallback FallbackLocation
+}
 
 func (s poolStore) UpsertConcerts(ctx context.Context, rows []db.ConcertRow) error {
 	if err := db.UpsertConcerts(ctx, s.pool, rows); err != nil {
@@ -474,8 +499,8 @@ func (s poolStore) UpsertConcerts(ctx context.Context, rows []db.ConcertRow) err
 	return nil
 }
 
-func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) error {
-	return db.UpsertConcertSnapshot(ctx, s.pool, snap)
+func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSnapshot) (bool, error) {
+	return db.UpsertConcertSnapshot(ctx, s.pool, snap, cityKey, fallbackKey(s.fallback))
 }
 
 // persistScan writes a finished scan's results on a context detached from the
@@ -487,11 +512,11 @@ func (s poolStore) UpsertConcertSnapshot(ctx context.Context, snap db.ConcertSna
 // Writing on it failed both statements and returned the error to river, which
 // retried the entire fan-out — spending the day's quota again to recompute a
 // snapshot that had already been assembled and thrown away.
-func persistScan(ctx context.Context, store concertStore, rows []db.ConcertRow, snap db.ConcertSnapshot) error {
+func persistScan(ctx context.Context, store concertStore, rows []db.ConcertRow, snap db.ConcertSnapshot) (bool, error) {
 	persistCtx, cancel := detached(ctx, persistBudget)
 	defer cancel()
 	if err := store.UpsertConcerts(persistCtx, rows); err != nil {
-		return err
+		return false, err
 	}
 	return store.UpsertConcertSnapshot(persistCtx, snap)
 }
@@ -835,6 +860,14 @@ func LocationKey(loc concerts.Location) string {
 	return strconv.FormatFloat(loc.Latitude, 'f', 4, 64) + "," +
 		strconv.FormatFloat(loc.Longitude, 'f', 4, 64) + "," +
 		strconv.Itoa(loc.RadiusMiles)
+}
+
+// cityKey and fallbackKey are LocationKey in the shapes the db package's
+// snapshot writers take.
+func cityKey(c db.UserCity) string { return LocationKey(CityLocation(c)) }
+
+func fallbackKey(f FallbackLocation) string {
+	return LocationKey(concerts.Location{Latitude: f.Latitude, Longitude: f.Longitude, RadiusMiles: f.RadiusMiles})
 }
 
 // FanoutAffinityRefreshWorker enqueues a per-user job for every user with a

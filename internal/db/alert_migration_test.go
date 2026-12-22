@@ -20,7 +20,7 @@ func TestAlertMigrationBaselinesExistingSubscriptionsAndDownWorks(t *testing.T) 
 	ctx := context.Background()
 	user, other := alertMigrationUser(t, pool), alertMigrationUser(t, pool)
 	for _, loc := range []string{"a", "b"} {
-		if err := db.UpsertConcertSnapshot(ctx, pool, db.ConcertSnapshot{UserID: user, LocationKey: loc, DedupKeys: []string{}, Complete: true}); err != nil {
+		if err := upsertSnapshot(ctx, pool, db.ConcertSnapshot{UserID: user, LocationKey: loc, DedupKeys: []string{}, Complete: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

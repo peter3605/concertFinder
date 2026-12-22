@@ -135,13 +135,18 @@ FROM user_cities c ORDER BY c.user_id, c.created_at, c.id`)
 // DeleteUserCity deletes the user's city and, in the same transaction, the
 // snapshot filed under its location key (computed by the caller with
 // jobs.LocationKey: one formatter). Reports false when the city is not this
-// user's.
+// user's. It takes the snapshot writers' lock first (lockUserPlaces), so a
+// scan's write either lands before and is removed here, or comes after and is
+// skipped (CF-B49).
 func DeleteUserCity(ctx context.Context, pool *pgxpool.Pool, userID, id uuid.UUID, locationKey func(UserCity) string) (bool, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if found, err := lockUserPlaces(ctx, tx, userID); err != nil || !found {
+		return false, err
+	}
 	var c UserCity
 	err = tx.QueryRow(ctx, `
 DELETE FROM user_cities WHERE id = $1 AND user_id = $2
@@ -156,29 +161,11 @@ RETURNING id, user_id, latitude, longitude, radius_miles, label, created_at`, id
 	// Another city, or home, at the same place keeps the snapshot: the key is
 	// the place, not the row.
 	key := locationKey(c)
-	shared := false
-	others, err := tx.Query(ctx, `
-SELECT latitude, longitude, radius_miles FROM user_cities WHERE user_id = $1
-UNION ALL
-SELECT latitude, longitude, radius_miles FROM user_locations WHERE user_id = $1`, userID)
+	others, _, err := userPlaceKeys(ctx, tx, userID, locationKey)
 	if err != nil {
 		return false, err
 	}
-	for others.Next() {
-		o := UserCity{UserID: userID}
-		if err := others.Scan(&o.Latitude, &o.Longitude, &o.RadiusMiles); err != nil {
-			others.Close()
-			return false, err
-		}
-		if locationKey(o) == key {
-			shared = true
-		}
-	}
-	others.Close()
-	if err := others.Err(); err != nil {
-		return false, err
-	}
-	if !shared {
+	if !others[key] {
 		if _, err := tx.Exec(ctx, `DELETE FROM user_concert_snapshots WHERE user_id = $1 AND location_key = $2`, userID, key); err != nil {
 			return false, err
 		}

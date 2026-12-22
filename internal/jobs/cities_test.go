@@ -72,7 +72,7 @@ func (e *noticeEnv) snapshot(u uuid.UUID, loc concerts.Location, cs ...concerts.
 		keys[i] = c.DedupKey
 	}
 	refs, _ := json.Marshal(concerts.RefsOf(cs))
-	if err := db.UpsertConcertSnapshot(e.ctx, e.pool, db.ConcertSnapshot{
+	if err := upsertSnapshot(e.ctx, e.pool, db.ConcertSnapshot{
 		UserID: u, LocationKey: LocationKey(loc), DedupKeys: keys, ComputedAt: e.now, Complete: true, ArtistRefs: refs,
 	}); err != nil {
 		e.t.Fatal(err)
@@ -282,7 +282,7 @@ func TestJanitorKeepsACurrentCitysOldSnapshotAndPrunesTheRest(t *testing.T) {
 	plain := e.cityUser(false)
 	e.home(plain, 40.71, -74.01)
 	kept := e.city(plain, 41.88, -87.63)
-	gone := concerts.Location{Latitude: 34.05, Longitude: -118.24, RadiusMiles: 50} // a deleted city
+	gone := e.city(plain, 34.05, -118.24) // deleted below, once its snapshot is written
 	spot := e.cityUser(true)
 	e.home(spot, 45.52, -122.68)
 	spotCity := e.city(spot, 47.61, -122.33)
@@ -296,6 +296,9 @@ func TestJanitorKeepsACurrentCitysOldSnapshotAndPrunesTheRest(t *testing.T) {
 	old(plain, kept)
 	old(plain, gone)
 	old(spot, spotCity)
+	if _, err := e.pool.Exec(e.ctx, `DELETE FROM user_cities WHERE user_id = $1 AND latitude = $2`, plain, gone.Latitude); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := (&JanitorWorker{Pool: e.pool}).Work(e.ctx, &river.Job[JanitorArgs]{}); err != nil {
 		t.Fatal(err)

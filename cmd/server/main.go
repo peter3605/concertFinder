@@ -529,6 +529,12 @@ func main() {
 			Deps:             searchDeps,
 			MinFallbackScore: cfg.Phase2MinScore,
 			Ledger:           rateLedger,
+			// Without it a person with no saved location gets no snapshot.
+			Fallback: jobs.FallbackLocation{
+				Latitude:    cfg.UserLatitude,
+				Longitude:   cfg.UserLongitude,
+				RadiusMiles: cfg.UserRadiusMiles,
+			},
 			// River back-reference wired after client construction (below).
 		}
 		river.AddWorker(workers, scanWorker)

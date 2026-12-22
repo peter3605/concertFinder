@@ -82,7 +82,7 @@ func TestScanSnoozesOnSpotifyQuota(t *testing.T) {
 					ra := time.Now().Add(tc.snap.retryAfter)
 					before.RetryAfter = &ra
 				}
-				if err := db.UpsertConcertSnapshot(ctx, pool, before); err != nil {
+				if err := upsertSnapshot(ctx, pool, before); err != nil {
 					t.Fatalf("seed snapshot: %v", err)
 				}
 			}
@@ -97,6 +97,8 @@ func TestScanSnoozesOnSpotifyQuota(t *testing.T) {
 			w := &ScanConcertsWorker{
 				Pool:     pool,
 				Affinity: svc,
+				// These users have no saved location (CF-B49).
+				Fallback: FallbackLocation(loc),
 				Deps: func() concerts.SearchDeps {
 					t.Errorf("Deps built: the scan searched instead of waiting for the profile")
 					return concerts.SearchDeps{}
@@ -153,5 +155,35 @@ func TestScanSnoozesOnSpotifyQuota(t *testing.T) {
 				t.Errorf("retry_after %v, want ~%v", after.RetryAfter, want)
 			}
 		})
+	}
+}
+
+// A quota wait for a place that is no longer the user's has nothing to wait
+// for: no row, and no snooze (CF-B49).
+func TestScanDoesNotWaitOnSpotifyQuotaForARemovedPlace(t *testing.T) {
+	pool := emailTestPool(t)
+	ctx := context.Background()
+	key := make([]byte, 32)
+	loc := concerts.Location{Latitude: 40.7128, Longitude: -74.006, RadiusMiles: 25}
+	id := insertAffinityQuotaUser(t, pool, key)
+	hc := &http.Client{Transport: &spotifyQuotaWire{quotaPaths: []string{"api.spotify.com"}}}
+	w := &ScanConcertsWorker{
+		Pool: pool,
+		Affinity: &affinity.Service{
+			Pool:    pool,
+			Tokens:  &auth.TokenService{Pool: pool, EncKey: key, ClientID: "test", HTTPClient: hc},
+			Spotify: spotify.NewClient(hc),
+			TTL:     24 * time.Hour,
+		},
+		Fallback: FallbackLocation{Latitude: 1, Longitude: 1, RadiusMiles: 25},
+	}
+	if err := w.Work(ctx, &river.Job[ScanConcertsArgs]{
+		JobRow: &rivertype.JobRow{},
+		Args:   ScanConcertsArgs{UserID: id, Latitude: loc.Latitude, Longitude: loc.Longitude, RadiusMiles: loc.RadiusMiles},
+	}); err != nil {
+		t.Fatalf("Work = %v, want nil and no snooze", err)
+	}
+	if _, hit, err := db.GetConcertSnapshot(ctx, pool, id, LocationKey(loc)); err != nil || hit {
+		t.Errorf("snapshot hit=%v err=%v, want no row", hit, err)
 	}
 }

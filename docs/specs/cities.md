@@ -52,6 +52,10 @@ that know nothing of cities are unaffected. An unknown or not-this-user's `city`
   run under a per-(user, channel) lock, so two jobs racing on one key cannot both send it (CFI-7).
 - **Janitor:** `pruneStaleSnapshots` keeps every `user_cities` key as well as the home key. Snapshots of a city not usable (a
   Spotify account's) are not kept.
+- **A snapshot is written only for a current place (CF-B49).** Every write to `user_concert_snapshots` locks the person's `users` row,
+  reads their places, and skips the write unless the key is home's, a city's, or, for someone with no saved home, the server's
+  fallback. `DELETE /cities/{id}` takes the same lock first, so a scan under way or queued cannot write a removed city's list back.
+  A scan whose write is skipped ends quietly: no alerts, no baselines, no retry.
 - `DisconnectSpotify` keeps cities, as it keeps the home location.
 
 ## Clients

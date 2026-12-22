@@ -111,7 +111,7 @@ func (e *feedCitiesEnv) snapshot(user uuid.UUID, loc concerts.Location, idPrefix
 		refs[c.DedupKey] = concerts.ArtistRef{ID: idPrefix + c.Artist.Name, Name: c.Artist.Name, Genres: c.Artist.Genres}
 	}
 	raw, _ := json.Marshal(refs)
-	if err := db.UpsertConcertSnapshot(context.Background(), e.pool, db.ConcertSnapshot{
+	if err := upsertSnapshot(context.Background(), e.pool, db.ConcertSnapshot{
 		UserID: user, LocationKey: jobs.LocationKey(loc), DedupKeys: keys,
 		ComputedAt: time.Now().Add(-o.age), Complete: !o.incomplete, RetryAfter: o.retry, ArtistRefs: raw,
 	}); err != nil {

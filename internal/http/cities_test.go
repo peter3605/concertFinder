@@ -297,7 +297,7 @@ func TestDeletingACityDeletesItsSnapshotAndTheAccountDeletesItsCities(t *testing
 	}
 	snap := func(lat, lng float64) {
 		key := jobs.LocationKey(concerts.Location{Latitude: lat, Longitude: lng, RadiusMiles: 40})
-		if err := db.UpsertConcertSnapshot(ctx, e.pool, db.ConcertSnapshot{UserID: id, LocationKey: key, DedupKeys: []string{}, ComputedAt: time.Now(), Complete: true}); err != nil {
+		if err := upsertSnapshot(ctx, e.pool, db.ConcertSnapshot{UserID: id, LocationKey: key, DedupKeys: []string{}, ComputedAt: time.Now(), Complete: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

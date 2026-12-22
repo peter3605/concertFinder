@@ -7,12 +7,14 @@ restart, this file and `PLAN.md` are the source of truth, not the conversation.
 
 Every task in `PLAN.md` is done; nothing is blocked. Draft PR #130; nothing merged.
 
+**Since then: CF-B49**, a removed city's scan no longer writes its show list back, so the privacy text is true (the branch tip).
+
 **Done this run:** CF-B47d, more than one city in the app (c7624ad). A tapped alert for a show in another city opens it, and a pull-to-refresh
-on a removed city goes back to All. CF-B48c: the 1.3.0 store, review and privacy text covers extra cities (the branch tip).
+on a removed city goes back to All. CF-B48c: the 1.3.0 store, review and privacy text covers extra cities (3d00075).
 Done in earlier runs: CF-B38 to CF-B46, CF-B47's server and site, CF-B48's first two parts.
 
-**Needs Peter (work/BLOCKED.md, entries with an empty Answer):** a scan under way when its city is removed can write that city's list back,
-which makes one privacy sentence untrue (recommended before submitting 1.3.0); the slow iOS polling tests. Stories he said he will groom: see the answers.
+**Needs Peter (work/BLOCKED.md, entries with an empty Answer):** three small follow-ups from CF-B49;
+the slow iOS polling tests. Stories he said he will groom: see the answers.
 
 **After merging:** `docs/checklists/after-merge.md`. Before submitting 1.3.0: set `ON_SALE_REMINDER_HOURS` to 24 and redeploy, and read
 the privacy text (a draft). The city screens were not looked at on a simulator or phone.
@@ -26,6 +28,7 @@ empty feed with "Try again" can still show; tapping a show outside the chosen ci
 
 ## Now
 
+- CF-B49 (2026-12-22, asked for by Peter): passed first time (1199 Go tests). One full run failed on an unrelated shared-database test race; logged in `BLOCKED.md`.
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push

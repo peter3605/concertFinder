@@ -153,7 +153,7 @@ func insertAffinityProfile(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
 
 func insertSnapshot(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, locKey string) {
 	t.Helper()
-	err := UpsertConcertSnapshot(context.Background(), pool, ConcertSnapshot{
+	err := upsertSnapshot(context.Background(), pool, ConcertSnapshot{
 		UserID:      id,
 		LocationKey: locKey,
 		DedupKeys:   []string{"some-show"},

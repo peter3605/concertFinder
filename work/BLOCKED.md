@@ -69,6 +69,16 @@ is a decision; the orchestrator does not reopen it.
   queued, the scan writes that city's list of shows back, and it stays for up to 30 days. Nobody else sees it, but the privacy
   sentence "removing one deletes the list of shows we found there" (site and app) is then not true. Found by reading, not reproduced. Fix:
   the scan checks that the city still exists before it stores. Recommended: do it before submitting 1.3.0. Assumed: wording kept, code left.
+  Answer (2026-12-22): fix it before 1.3.0.
+  Resolved 2026-12-22: CF-B49. The privacy wording is unchanged and now true.
+
+- **2026-12-22, from CF-B49: groom three small stories?** The first two were found by reading and not reproduced. Assumed: all left as they are.
+  - Disconnecting Spotify has the same gap CF-B49 closed for cities: a scan under way when someone disconnects can write their show list
+    back, because home is still their place. `CLAUDE.md` says such a list would keep a digest going out. Older than this work.
+  - If a city is removed in the moment between its list being saved and the alert step, one alert for it can still go out, or its alert
+    baselines stay. No show list is left.
+  - `TestRemoveSongkickMigrationDeletesOnlySongkickCounters` fails now and then (once in this run): `internal/rate`'s test setup empties
+    `rate_ledger` in the database both packages share. Fix: give one of them its own database. It can turn CI red at random.
 
 - **2026-12-22, from CF-B47d: groom a small story?** The city polling tests wait on the real 10 s poll, so the full iOS run is 480 to 500 s
   here (the loop's limit is 600 s) and the CI job went from about 7 to 15 minutes. Fix: let tests set the poll interval. Recommended before

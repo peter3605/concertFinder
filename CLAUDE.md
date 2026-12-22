@@ -425,7 +425,13 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   sender must too. **The janitor:** `pruneStaleSnapshots` must keep every usable
   city's key or a current city's snapshot ages out at 30 days and the next read
   finds nothing, silently. **Delete:** `db.DeleteUserCity` removes the city's
-  snapshot unless home or another city shares the key.
+  snapshot unless home or another city shares the key. **A scan outlives
+  its city (CF-B49):** `UpsertConcertSnapshot` and `MarkSnapshotQuotaWait` lock
+  the user's row (`FOR NO KEY UPDATE`, as `DeleteUserCity` does) and write only
+  for a key that is home's, a city's or, with no saved home, the server
+  fallback's; a `ScanConcertsWorker` without its `Fallback` field writes nothing
+  for people with no saved location, silently. A scan whose write is skipped
+  ends quietly: no alerts, baselines, retry or snooze.
 
 - **The artist-site fetcher follows URLs from a user-editable wiki, so it is
   guarded at the dialer.** MusicBrainz "official homepage" relationships are

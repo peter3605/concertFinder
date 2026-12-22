@@ -11,8 +11,9 @@ The agent loop's work on the post-launch milestone (`work/PLAN.md`). Draft: merg
 - [x] CF-B46 iOS widget
 - [x] CF-B47 More than one city (accounts without Spotify)
 - [x] CF-B48 Prepare iOS 1.3.0
+- [x] CF-B49 A removed city's scan no longer writes its show list back
 
-Merge in pieces: 1 ends at c933cd4 (CF-B41), 2 at 596da0d (CF-B45), 3 at the branch tip (CF-B48: iOS 1.3.0).
+Merge in pieces: 1 ends at c933cd4 (CF-B41), 2 at 596da0d (CF-B45), 3 at the branch tip (CF-B49; iOS 1.3.0).
 
 What to check after merging: `docs/checklists/after-merge.md`. Questions: `work/BLOCKED.md`.
 

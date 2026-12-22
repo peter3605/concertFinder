@@ -167,7 +167,7 @@ func TestDeletingACityKeepsWhatItsAlertsHaveCovered(t *testing.T) {
 	id, tok := e.user("", false)
 	c := decode[cityDTO](t, e.do(tok, "POST", "/me/cities", `{"latitude":41.88,"longitude":-87.63,"radius_miles":40}`))
 	key := jobs.LocationKey(concerts.Location{Latitude: 41.88, Longitude: -87.63, RadiusMiles: 40})
-	if err := db.UpsertConcertSnapshot(ctx, e.pool, db.ConcertSnapshot{UserID: id, LocationKey: key, DedupKeys: []string{}, ComputedAt: time.Now(), Complete: true}); err != nil {
+	if err := upsertSnapshot(ctx, e.pool, db.ConcertSnapshot{UserID: id, LocationKey: key, DedupKeys: []string{}, ComputedAt: time.Now(), Complete: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{

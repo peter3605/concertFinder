@@ -104,7 +104,7 @@ func (e *saleEnv) snapshot(u uuid.UUID, locationKey string, refs map[string]conc
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	if err := db.UpsertConcertSnapshot(e.ctx, e.pool, db.ConcertSnapshot{
+	if err := upsertSnapshot(e.ctx, e.pool, db.ConcertSnapshot{
 		UserID: u, LocationKey: locationKey, DedupKeys: keys, ArtistRefs: raw, ComputedAt: e.now, Complete: true,
 	}); err != nil {
 		e.t.Fatal(err)
@@ -253,9 +253,9 @@ func TestOnSaleReminderGoesToAlertHoldersInCurrentPlacesOnly(t *testing.T) {
 	// default place's, which is not theirs once they saved a location.
 	mover := e.user(userOpts{instant: true})
 	e.alert(mover, "tm:W")
-	e.exec(`INSERT INTO user_locations (user_id, latitude, longitude, radius_miles) VALUES ($1, 45.5, -122.6, 25)`, mover)
 	e.snapshot(mover, "34.0000,-118.0000,25", map[string]concerts.Concert{"tm:W": away})
 	e.snapshot(mover, homeKey(), map[string]concerts.Concert{"tm:W": away})
+	e.exec(`INSERT INTO user_locations (user_id, latitude, longitude, radius_miles) VALUES ($1, 45.5, -122.6, 25)`, mover)
 
 	// A second city, on an account without Spotify, and on one with it.
 	city := concerts.Location{Latitude: 47.6, Longitude: -122.3, RadiusMiles: 30}
