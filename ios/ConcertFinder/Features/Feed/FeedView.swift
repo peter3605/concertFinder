@@ -5,6 +5,8 @@ struct FeedView: View {
     @Environment(AppContainer.self) private var container
     @Environment(AuthController.self) private var auth
     @Environment(PushRegistrar.self) private var push
+    /// Optional: the feed works without it, and only reads its notice.
+    @Environment(OnboardingModel.self) private var onboarding: OnboardingModel?
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingFilters = false
     /// Read once, at construction: a hint the user dismissed must not come
@@ -42,6 +44,9 @@ struct FeedView: View {
                 case .location: LocationView()
                 }
             }
+            // Over every branch above: after onboarding the feed may still
+            // be the first-run screen or empty.
+            .safeAreaInset(edge: .top) { onboardingNotice }
             .background(Color.screenBackground)
             .navigationTitle("Concerts")
             .toolbar { toolbar }
@@ -73,6 +78,31 @@ struct FeedView: View {
         // FeedModel.shouldOfferPushPrompt, where it can be tested.
         .sheet(isPresented: $model.isShowingPushPrompt) {
             PushPrimerView(onAccept: enablePush)
+        }
+    }
+
+    @ViewBuilder
+    private var onboardingNotice: some View {
+        if let notice = onboarding?.feedNotice {
+            HStack(alignment: .top, spacing: Metrics.tight) {
+                Text(notice)
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button {
+                    onboarding?.feedNotice = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+            }
+            .padding(Metrics.gutter)
+            .background(Color(.tertiarySystemFill))
+            .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+            .padding(.horizontal, Metrics.gutter)
         }
     }
 

@@ -43,6 +43,13 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .task { syncFromProfile() }
+            // The picks page's "how should we tell you?" turns these on too
+            // (CF-B42). A sync is not read as a tap; see `isUserEdit`. One per
+            // field, so an answer to one toggle does not move another whose
+            // own request is still out.
+            .onChange(of: me?.digestOptIn) { _, value in digestOptIn = value ?? false }
+            .onChange(of: me?.instantNotifyOptIn) { _, value in instantOptIn = value ?? false }
+            .onChange(of: me?.pushOptIn) { _, value in pushOptIn = value ?? false }
             .alert("Couldn't save", isPresented: .constant(error != nil)) {
                 Button("OK") { error = nil }
             } message: {

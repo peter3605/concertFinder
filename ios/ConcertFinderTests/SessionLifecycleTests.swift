@@ -38,6 +38,8 @@ final class StubURLProtocol: URLProtocol {
         let path: String
         let body: Data?
         let authorization: String?
+        /// The path as sent, percent-encoding and all, with any query.
+        let target: String
     }
 
     nonisolated(unsafe) static var recorded: [Recorded] = []
@@ -91,7 +93,8 @@ final class StubURLProtocol: URLProtocol {
             method: request.httpMethod ?? "GET",
             path: url.path,
             body: Self.bodyData(of: request),
-            authorization: request.value(forHTTPHeaderField: "Authorization")
+            authorization: request.value(forHTTPHeaderField: "Authorization"),
+            target: url.path(percentEncoded: true) + (url.query().map { "?\($0)" } ?? "")
         ))
         let response = HTTPURLResponse(
             url: url,

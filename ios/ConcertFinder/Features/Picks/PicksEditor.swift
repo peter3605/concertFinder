@@ -6,8 +6,16 @@ import SwiftUI
 /// heading and Settings can push it as a page, both over the one PicksModel.
 /// Every search and name here is Ticketmaster's, which is the point: this is
 /// how an account with no Spotify library says what it wants to see.
-struct PicksEditorSections: View {
+///
+/// `bells` adds an alert toggle to each picked artist (Settings; onboarding
+/// has one switch for all of them instead). `underArtists` is whatever the
+/// screen puts under the artist list, and `onAlertOn` hears of a bell that was
+/// just turned on (CF-B42).
+struct PicksEditorSections<UnderArtists: View>: View {
     @Environment(PicksModel.self) private var picks
+    var bells = false
+    var onAlertOn: (ArtistPick) -> Void = { _ in }
+    @ViewBuilder var underArtists: () -> UnderArtists
 
     var body: some View {
         @Bindable var picks = picks
@@ -47,7 +55,7 @@ struct PicksEditorSections: View {
         }
 
         if !picks.artists.isEmpty {
-            Section("Your artists (\(picks.artists.count) of \(picks.maxArtists))") {
+            Section {
                 ForEach(picks.artists) { pick in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -57,6 +65,20 @@ struct PicksEditorSections: View {
                             }
                         }
                         Spacer()
+                        if bells, let alerts = pick.alerts {
+                            Button {
+                                Task { if await picks.toggleAlert(pick) { onAlertOn(pick) } }
+                            } label: {
+                                Image(systemName: alerts ? "bell.fill" : "bell")
+                                    .foregroundStyle(alerts ? Color.accentColor : Color.secondary)
+                                    .padding(.horizontal, 6)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(picks.busyArtistIDs.contains(pick.attractionId))
+                            .accessibilityLabel("Alerts for \(pick.name)")
+                            .accessibilityValue(alerts ? "On" : "Off")
+                        }
                         Button {
                             Task { await picks.remove(pick) }
                         } label: {
@@ -64,12 +86,20 @@ struct PicksEditorSections: View {
                                 .foregroundStyle(.red)
                         }
                         .buttonStyle(.plain)
-                        .disabled(picks.busyIDs.contains(pick.attractionId))
+                        .disabled(picks.artistsLocked || picks.busyArtistIDs.contains(pick.attractionId))
                         .accessibilityLabel("Remove \(pick.name)")
                     }
                 }
+            } header: {
+                Text("Your artists (\(picks.artists.count) of \(picks.maxArtists))")
+            } footer: {
+                if bells && picks.supportsAlerts {
+                    Text("Turn on a bell to hear when that artist adds a show near you.")
+                }
             }
         }
+
+        underArtists()
 
         Section {
             if picks.catalog.isEmpty {
@@ -93,7 +123,7 @@ private struct SearchResultRow: View {
 
     var body: some View {
         let picked = picks.isPicked(result)
-        let busy = picks.busyIDs.contains(result.attractionId)
+        let busy = picks.busyArtistIDs.contains(result.attractionId)
         Button {
             Task { await picks.add(result) }
         } label: {
@@ -113,7 +143,7 @@ private struct SearchResultRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(picked || busy || picks.artistsFull)
+        .disabled(picked || busy || picks.artistsFull || picks.artistsLocked)
         .accessibilityLabel(picked ? "\(result.name), picked" : "Pick \(result.name)")
         .accessibilityIdentifier("pick-result")
     }
@@ -203,16 +233,55 @@ struct FlowLayout: Layout {
     }
 }
 
-/// Settings' page for the picker: the same editor, pushed.
+/// Settings' page for the picker: the same editor, pushed, with a bell on
+/// each artist.
 struct PicksView: View {
     @Environment(PicksModel.self) private var picks
+    @Environment(AppContainer.self) private var container
+    @State private var prompt: AlertPromptModel?
+
+    /// The prompt, only while the bell it speaks of is still on.
+    private var asking: AlertPromptModel? {
+        guard let prompt, prompt.isShowing,
+              picks.artists.contains(where: { $0.attractionId == prompt.subjectID && $0.alerts == true })
+        else { return nil }
+        return prompt
+    }
 
     var body: some View {
-        Form {
-            PicksEditorSections()
+        @Bindable var picks = picks
+        ScrollViewReader { proxy in
+            Form {
+                PicksEditorSections(bells: true, onAlertOn: { pick in
+                    prompt?.alertTurnedOn(id: pick.attractionId, name: pick.name)
+                }) {
+                    if let asking {
+                        AlertPromptSections(model: asking)
+                    }
+                }
+            }
+            // It sits under the list, which can be longer than the screen.
+            .onChange(of: asking?.subjectID) { _, subject in
+                if subject != nil {
+                    withAnimation { proxy.scrollTo(AlertPromptSections.scrollID, anchor: .center) }
+                }
+            }
+        }
+        // An alert, not a row: a bell low in a long list must not go back
+        // with its reason off screen.
+        .alert("Alerts", isPresented: Binding(
+            get: { picks.alertError != nil },
+            set: { if !$0 { picks.alertError = nil } }
+        )) {
+            Button("OK") { picks.alertError = nil }
+        } message: {
+            Text(picks.alertError ?? "")
         }
         .navigationTitle("Artists and genres")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await picks.load() }
+        .task {
+            if prompt == nil { prompt = container.makeAlertPrompt() }
+            await picks.load()
+        }
     }
 }

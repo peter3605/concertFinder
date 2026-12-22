@@ -45,7 +45,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | CF-B42a | Alerts for picks: server, and what counts as already known | | done |
 | CF-B42b | Alerts for picks: site | CF-B42a | done |
 | CF-B42d | Card and /subscribe bells for picks store the wrong ID; onboarding race | CF-B42b | done |
-| CF-B42c | Alerts for picks: app | CF-B42a | in progress |
+| CF-B42c | Alerts for picks: app | CF-B42a | done |
 | CF-B43a | Show status and notices: server and email | | done |
 | CF-B43b | Show status: site, and server cleanup | CF-B43a | done |
 | CF-B43c | Show status: app | CF-B43a | done |

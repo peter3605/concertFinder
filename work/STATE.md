@@ -30,7 +30,8 @@ widget App ID first).
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B42c. Then CF-B44, CF-B48b.
+- Current task: CF-B44: confirm Ticketmaster's `sales` fields, spec, split. Then CF-B48b.
+- CF-B42c passed after 1 fix round, with an extra review before it (246 iOS tests, 111 s). CF-B42 complete.
 - CF-B42d passed first time (1095 Go tests, migration 0037; next is 0038). For CF-B44's site part: the stale comment in `toggleAlert`
   (`CF-B42d-review.md`, Should fix).
 - CF-B42b passed first time (1086 Go tests). It turned up an old bug: the site's card and /subscribe bells send `tm%3A<id>`, the server

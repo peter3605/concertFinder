@@ -95,12 +95,35 @@ final class AppContainer {
         let picks = PicksModel(api: api)
         self.picks = picks
         self.onboarding = OnboardingModel(api: api, picks: picks)
+        Self.linkBells(picks: picks, feed: feed, saved: saved)
         // `[weak auth]` is what keeps this from being a cycle: the client
         // holds the bridge, the bridge would hold the controller, and the
         // controller holds the client.
         self.invalidationBridge = SessionInvalidationBridge { [weak auth] in
             auth?.handleSessionExpiry()
         }
+    }
+
+    /// A pick's bell and the feed's and Saved's bells for that artist are one
+    /// alert (CF-B42). The other direction needs nothing: the picks page
+    /// reloads when it appears.
+    static func linkBells(picks: PicksModel, feed: FeedModel, saved: SavedModel) {
+        picks.onAlertChanged = { [weak feed, weak saved] artistID, on in
+            feed?.setSubscribed(on, forArtist: artistID)
+            saved?.setSubscribed(on, forArtist: artistID)
+        }
+    }
+
+    /// One per visit to a screen that can turn an alert on. The only place in
+    /// that flow that asks iOS for notification permission is the closure here,
+    /// and it runs when "Notifications" is pressed.
+    func makeAlertPrompt() -> AlertPromptModel {
+        AlertPromptModel(
+            api: api,
+            auth: auth,
+            session: { [picks] in picks.generation },
+            requestPermission: { [push] in await push.requestAuthorizationAndRegister() }
+        )
     }
 
     func start() async {

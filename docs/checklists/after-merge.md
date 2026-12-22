@@ -89,6 +89,12 @@ Checks on the TestFlight build:
   fully closed too: it should open the show, not just the feed.
 - [ ] CF-B45: in 1.3.0, long-press a show card: Share appears and gives a concertfinder.app/shows/ link. A tap still opens
   the show, and the bookmark and bell still toggle (the UI tests that cover them need a session and skip in the loop).
+- [ ] CF-B42: on an account without Spotify, Settings, "Artists and genres": a bell by each artist. Turn one on with push and email alerts
+  both off: "How should we tell you?" appears. "Notifications" brings up iOS's permission question, for the first time. Allow it: a
+  switch in Settings is on. On a second try after refusing it in iOS Settings: the sentence and a button to iOS Settings.
+- [ ] CF-B42: with no address on the account, "Email" asks for one; open the emailed link on the phone while that is waiting. Good: the
+  address is confirmed and email alerts are on. Also look at bells and prompt with large text and with VoiceOver.
+- [ ] CF-B42: a new account's picks step has one alerts switch, off, and no bells.
 - [ ] CF-B46: on a phone with 1.3.0, add the small, medium and Lock Screen widgets. Good: the next saved show, the right day
   count, and a tap opens that show. Check the medium widget in dark and tinted mode (no Spotify logo when tinted). Sign out:
   the widgets say "Sign in".

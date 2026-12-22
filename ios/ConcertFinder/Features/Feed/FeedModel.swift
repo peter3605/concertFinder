@@ -675,7 +675,7 @@ final class FeedModel {
         }
     }
 
-    private func setSubscribed(_ subscribed: Bool, forArtist artistID: String) {
+    func setSubscribed(_ subscribed: Bool, forArtist artistID: String) {
         for i in events.indices {
             for j in events[i].acts.indices where events[i].acts[j].artist.id == artistID {
                 events[i].acts[j].subscribed = subscribed

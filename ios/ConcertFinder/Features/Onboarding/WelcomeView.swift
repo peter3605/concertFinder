@@ -241,11 +241,16 @@ struct EmailAddressSections: View {
         guard let sentTo else { return }
         busy = true
         error = nil
+        let account = auth.me?.id
         Task {
             defer { busy = false }
             do {
                 try await container.api.verifyEmail(email: sentTo, code: code)
-                if let me = try? await container.api.me() {
+                let me = try? await container.api.me()
+                // A sign-out while this ran: writing the profile back would
+                // put the app on screen for the account that just left.
+                guard auth.me?.id == account else { return }
+                if let me {
                     auth.updateProfile(me)
                 }
                 onVerified()
@@ -286,25 +291,67 @@ private struct LocationStep: View {
 // MARK: - Picks
 
 private struct PicksStep: View {
+    @Environment(AuthController.self) private var auth
     @Environment(OnboardingModel.self) private var onboarding
     @Environment(PicksModel.self) private var picks
 
     var body: some View {
-        Form {
+        if onboarding.isAskingHowToTell {
+            OnboardingAlertPrompt()
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
+        @Bindable var onboarding = onboarding
+        return Form {
             Section {
                 Text("Pick artists, genres, or both. Your feed shows their upcoming concerts near you, and you can change these in Settings.")
                     .foregroundStyle(.secondary)
             }
-            PicksEditorSections()
+            PicksEditorSections {
+                if picks.supportsAlerts {
+                    Section {
+                        Toggle("Alert me when my artists add a show near me", isOn: $onboarding.alertsOn)
+                            .disabled(onboarding.isFinishing)
+                            .accessibilityIdentifier("welcome-alerts")
+                    }
+                }
+            }
         }
         .task { if !picks.isLoaded { await picks.load() } }
         .safeAreaInset(edge: .bottom) {
             StepFooter(
                 title: picks.total > 0 ? "Show my concerts" : "Pick at least one artist or genre",
-                enabled: picks.total > 0,
-                busy: false,
-                action: { onboarding.advance() }
+                enabled: onboarding.canFinishPicks,
+                busy: onboarding.isFinishing,
+                action: {
+                    Task { await onboarding.finishPicks { auth.me?.needsAlertChannel ?? false } }
+                }
             )
+        }
+    }
+}
+
+/// "How should we tell you?" in place of the picks step, then the feed.
+private struct OnboardingAlertPrompt: View {
+    @Environment(AppContainer.self) private var container
+    @Environment(OnboardingModel.self) private var onboarding
+    @State private var prompt: AlertPromptModel?
+
+    var body: some View {
+        Form {
+            if let prompt {
+                AlertPromptSections(model: prompt)
+            }
+        }
+        .task {
+            guard prompt == nil else { return }
+            let model = container.makeAlertPrompt()
+            model.onClose = { [onboarding] in onboarding.advance() }
+            model.alertTurnedOn(id: nil, name: "your artists")
+            prompt = model
         }
     }
 }

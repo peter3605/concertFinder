@@ -480,8 +480,20 @@ actor APIClient {
         return try decode(ArtistPick.self, from: data)
     }
 
+    /// Always with `alerts=off` (CF-B42): nothing searches for an artist who
+    /// is no longer picked, so a bell left on would promise alerts that cannot
+    /// come.
     func removePick(attractionID: String) async throws {
-        _ = try await perform(try await makeRequest("DELETE", "api/me/picks/\(Self.pathSegment(attractionID))"))
+        _ = try await perform(try await makeRequest(
+            "DELETE", "api/me/picks/\(Self.pathSegment(attractionID))",
+            query: [URLQueryItem(name: "alerts", value: "off")]
+        ))
+    }
+
+    /// Turns alerts on, or off, for every current pick.
+    func setPickAlerts(enabled: Bool) async throws {
+        struct Body: Encodable, Sendable { let enabled: Bool }
+        _ = try await perform(try await makeRequest("POST", "api/me/picks/alerts", body: Body(enabled: enabled)))
     }
 
     func genrePicks() async throws -> GenrePicksResponse {

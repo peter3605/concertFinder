@@ -269,6 +269,10 @@ struct Me: Codable, Sendable, Equatable {
     /// Optional because a cached profile written by an older build has none.
     var authMethods: [String]?
 
+    /// Neither channel an alert can go out on is on, so turning one on is
+    /// followed by "how should we tell you?" (CF-B42).
+    var needsAlertChannel: Bool { pushOptIn != true && instantNotifyOptIn != true }
+
     var hasEmail: Bool { !(email ?? "").isEmpty }
 
     /// Whether anything this account sees can be Spotify-derived. Decides
@@ -295,8 +299,14 @@ struct ArtistPick: Codable, Hashable, Identifiable, Sendable {
     let attractionId: String
     let name: String
     let genre: String?
+    /// Whether this artist's alert is on (CF-B42). Absent means a server
+    /// older than this build, and then there is no bell or switch to show.
+    var alerts: Bool?
 
     var id: String { attractionId }
+
+    /// The ID the alert is stored under, and the one the feed's acts carry.
+    var subscriptionID: String { "tm:\(attractionId)" }
 }
 
 struct ArtistPicksResponse: Codable, Sendable {
