@@ -13,7 +13,12 @@ import Foundation
 actor SnapshotCache {
     static let shared = SnapshotCache()
 
-    private let filename = "feed-snapshot.json"
+    private let filename: String
+
+    /// Tests name their own file so they do not share the app's.
+    init(filename: String = "feed-snapshot.json") {
+        self.filename = filename
+    }
 
     private var directory: URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first

@@ -252,6 +252,7 @@ private struct SavedCard: View {
                 Text(event.date.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                SaleLineText(event: event)
                 if let label = event.statusLabel {
                     ShowStatusBadge(label: label)
                 }

@@ -127,6 +127,9 @@ struct Event: Codable, Hashable, Identifiable, Sendable {
     /// because rows written before it existed carry none (CF-B46: the widget
     /// counts days from it).
     var localDate: String?
+    /// When tickets go on sale (CF-B44), read through `SaleLine`. Absent from
+    /// an older server and from feeds an older build stored.
+    var sales: Sales?
 
     var id: String { eventKey }
 

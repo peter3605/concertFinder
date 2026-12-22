@@ -95,6 +95,8 @@ Checks on the TestFlight build:
 - [ ] CF-B42: with no address on the account, "Email" asks for one; open the emailed link on the phone while that is waiting. Good: the
   address is confirmed and email alerts are on. Also look at bells and prompt with large text and with VoiceOver.
 - [ ] CF-B42: a new account's picks step has one alerts switch, off, and no bells.
+- [ ] CF-B44: a show whose tickets are not on sale yet says when, in the venue's time, on its card, under Saved and on its screen. Look once
+  with 24-hour time on in iOS Settings (the line keeps AM and PM) and once with VoiceOver.
 - [ ] CF-B46: on a phone with 1.3.0, add the small, medium and Lock Screen widgets. Good: the next saved show, the right day
   count, and a tap opens that show. Check the medium widget in dark and tinted mode (no Spotify logo when tinted). Sign out:
   the widgets say "Sign in".

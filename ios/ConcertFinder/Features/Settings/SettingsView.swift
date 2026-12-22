@@ -155,15 +155,20 @@ struct SettingsView: View {
         } header: {
             Text("Notifications")
         } footer: {
-            if me?.hasEmail != true {
-                // Signing in again cannot help: Spotify no longer returns the
-                // address, and Apple may have hidden it. Confirming one here
-                // is what fills it in (CF-33, CF-37).
-                Text("Add and confirm an email address under Account to turn on email notifications.")
-            } else {
-                Text("We only notify you about artists you follow here.")
-            }
+            Text(Self.notificationsFooter(hasEmail: me?.hasEmail == true))
         }
+    }
+
+    /// Push works without an email address, so the reminder sentence (CF-B44)
+    /// is said either way.
+    static func notificationsFooter(hasEmail: Bool) -> String {
+        // Signing in again cannot help: Spotify no longer returns the address,
+        // and Apple may have hidden it. Confirming one here is what fills it
+        // in (CF-33, CF-37).
+        let first = hasEmail
+            ? "We only notify you about artists you follow here and shows you saved."
+            : "Add and confirm an email address under Account to turn on email notifications."
+        return "\(first) Alerts can include a reminder before tickets go on sale for shows you saved and artists you get alerts for."
     }
 
     private var aboutSection: some View {

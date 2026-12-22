@@ -109,6 +109,7 @@ struct EventDetailView: View {
                  : event.date.formatted(date: .complete, time: .omitted))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            SaleLineText(event: event)
             if let label = event.statusLabel {
                 ShowStatusBadge(label: label)
             }
