@@ -5,20 +5,39 @@ restart, this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
-Run started 2026-12-21, stopped once at the build governor's limit, resumed the same day. In progress.
+Run finished 2026-12-21. Every task in `PLAN.md` is done or blocked. Draft PR #130; nothing merged.
+
+**Done (In Review on the board):** CF-B38 invite requests, CF-B39 App Store link, CF-B40 Songkick removed, CF-B41 iOS 1.2.0,
+CF-B43 canceled/postponed/rescheduled shows (site, app, notices), CF-B45 a public share page and Share on site and app, CF-B46
+iOS widgets, CF-B48 iOS 1.3.0 prepared. CF-B47 server and site parts (extra cities for accounts without Spotify).
+
+**Blocked (work/BLOCKED.md):**
+- CF-B42a pick alerts: one failing test after 2 fix rounds (a Ticketmaster timeout counted as covered). Stash `85d4514`. Asks for a
+  third round. CF-B42b/c (site, app) and CF-B44 (on-sale reminders) wait on it.
+- CF-B47d extra cities in the app: one polling path after 2 fix rounds. Stash `8be28c5`. Asks for a third round. 1.3.0 ships without it.
+
+**Needs Peter (work/BLOCKED.md):** third rounds for CF-B42a and CF-B47d; decision 0003 (Spotify accounts keep one city because
+of the 700 cap); stories to groom (same-day venue change, a canceled bill beside a fallback row, offline launch with cities);
+the privacy sentence on the site is a draft.
+
+**After merging:** `docs/checklists/after-merge.md`, including the iOS 1.3.0 release steps in order (register the App Group and
+widget App ID first).
+
+**Merge pieces:** 1 ends at c933cd4 (CF-B41), 2 at 596da0d (CF-B45 part 2), 3 at the branch tip (CF-B48 and the summary).
 
 ## Now
 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B48, to brief (CF-B47d blocked)
+- Current task: none; run finished
 - Fix round: 0
 
 ## Merge pieces
 
 - Piece 1 ends at the commit `CF-B41: prepare the iOS 1.2.0 release` (c933cd4).
-- Piece 2 ends at the commit `CF-B45: share a show from the app (part 2 of 2)`.
+- Piece 2 ends at the commit `CF-B45: share a show from the app (part 2 of 2)` (596da0d).
+- Piece 3 ends at the branch tip.
 
 ## Done this run
 
@@ -44,6 +63,7 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B47a: passed after 1 round (1019 Go tests). Two should-fix items carried into CF-B47b.
 - CF-B47b: passed after 1 round (1036 Go, 218 iOS tests).
 - CF-B47c: passed after 1 round (site, checked by reading; no test runner).
+- CF-B48: passed first time (219 iOS tests; copy fixes by the orchestrator).
 - CF-B47d: blocked after 2 fix rounds; polling stops when the first city is added or the last removed during a poll. Stash 8be28c5.
 
 ## Decisions and plan changes
