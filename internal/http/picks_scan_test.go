@@ -33,8 +33,8 @@ import (
 )
 
 // CF-30's scan tests. Each runs in a database of its own (testdb.Isolated):
-// a real scan caches tm: rows in concert_cache, and internal/db's
-// TestScanCachedConcerts counts every such row in the shared test database.
+// a real scan caches tm: rows in concert_cache, which tests that read the
+// whole table in the shared test database would otherwise see.
 
 // tmShow is one event the stub Ticketmaster lists for an attraction.
 type tmShow struct {

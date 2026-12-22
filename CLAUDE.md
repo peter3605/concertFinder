@@ -300,6 +300,38 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   the letter of both policies and none of their purpose.
 - **Retiring a source does not retire its stored links.** `concerts.data` blobs keep `"source":"bandsintown"` links until the janitor prunes the events, so `Source` constants and `SOURCE_LABELS` entries outlive their clients. Songkick is the second case (CF-B40): its client, caps and quota rows are gone, its constant, label and priority stay. `concerts.priorityOf` sorts a source missing from `sourcePriority` *last* — a bare map lookup returns 0, which is a higher priority than Ticketmaster's 2, so deleting the entry would promote dead links to the top of every card.
 - **The already-sent ledger is keyed by channel, and every read and write must say which.** `user_digest_sent` is `(user_id, dedup_key, channel)` since migration 0016. Before that it had no channel, and the digest and instant-notify shared it *deliberately* — one email per show, whichever path found it first. Push could not join that unchanged: writing those rows suppresses the email, reading them means a user opted into both channels gets exactly one, decided by which worker ran first. **Neither failure raises an error or logs anything.** `db.FilterUnsentDedupKeys` / `RecordDigestSent` / `CountDigestSent` therefore all take a `db.Channel`, and the argument is mandatory precisely so each call site states its intent. Email digest and instant-notify both pass `ChannelEmail` — they are two triggers for one channel and must keep suppressing each other. `ScanConcertsWorker` computes its candidate set **once** and filters per channel; filtering once and fanning out reintroduces the bug exactly. **Every channel now records after the send, never before, and that ordering is the whole of it.** Push went first: `SendPushWorker` used to write the ledger up front — matching what the digest then did — but it merely logged transient APNs errors and returned nil, so the keys were burned and river's retry found them already recorded and sent nothing. `sendRound` now reports which keys actually landed (delivered, or refused for a dead token — that one will never succeed), records only those, and returns an error if anything failed transiently. **Email followed, and the reason it had to is worth keeping.** Both mail workers wrote the ledger before hitting SMTP as a deliberate at-most-once trade, which is defensible while failures are transient and rare. SES in sandbox made them neither: only one verified recipient can receive anything, so for every other user the send was rejected *every night*, the keys were spent, and leaving the sandbox would have recovered nothing because those shows were already marked delivered. The retry is what hid it — the send fails, river retries, `FilterUnsentDedupKeys` excludes the keys just written, the candidate set is empty, and the job logs "nothing new" and **succeeds**. `jobs.sendAndRecord` is now the single ordering both `SendDigestWorker` and `SendInstantNotifyWorker` go through, so the two triggers for the one email channel cannot drift; `EmailMaxAttempts` (3) exists because that change turns retries into real SMTP attempts rather than the silent no-ops they used to be. The reversed trade, in both channels, is that a crash between send and record costs a duplicate rather than a lost message — the milder direction, absorbed by `CollapseID` for push and simply worn for email, because a repeated digest can be noticed and complained about while a missing one cannot. Do **not** try to restore the old ordering for "transient" failures by classifying SMTP errors: SES answers `554 MessageRejected` for an unverified recipient, and telling that apart reliably optimises for the rarer failure. `docs/launch-runbook.md` §12 carries the cleanup for the rows already burned.
+- **A show's status is a fact about the event, and a notice about it is owed once, after the send (CF-B43).**
+  `concerts.Concert.Status` (`canceled`, `postponed`, `rescheduled`, absent when normal) lives in the shared
+  row, because it is true for everyone; `as_of` and Ticketmaster's event IDs live only in columns
+  (`json:"-"`) and reach no response. Only Ticketmaster listings vote, most alive wins, after copies of one event ID are
+  reduced to the newest (a genre and an artist listing are cached apart), so the merge is order independent;
+  `FromCachedTicketmaster` does the same for discover, newest cache row first. An answer with no event ID
+  (the fallback's, `ConcertRow.NoListing`) keeps the stored status, IDs, `as_of` and replacement. And the upsert's `WHERE` refuses an older `as_of` — which is also why a **cached
+  listing's `as_of` is `concert_cache.fetched_at`, never now**, or a stale blob would overwrite a newer
+  row. A canceled show is dropped from digest, alert, push and discover and is **never recorded as sent**
+  (re-checked just before sending), so it is announced if it returns to normal. When Ticketmaster moves a
+  show to another day the new `dedup_key` arrives with the same event IDs: `concerts.ApplyMoves` marks the
+  old row `superseded_by` and `db.MoveSaves` moves saves, keeping `saved_at`, only for the same artist and
+  only when every old ID is on the new row and the new answer is later (notice rows go along only for the
+  kind the new row is in now); `GetConcertsByDedupKeys` skips a
+  superseded row and `SaveConcert`/`UnsaveConcert` follow it. Notices use their own ledger
+  (`user_show_notices`), not `user_digest_sent`, which means "announced as new"; `db.ListOwedShowNotices` is
+  the one query for the hourly sweep and the send. `SnapshotCache` entries carry `db.ShowGeneration()`, read before the
+  rows are, and a read under a newer number misses; it is bumped after the commit of an upsert that really
+  changed the status or `superseded_by` of a row that existed (`UpsertConcerts` locks and reads them
+  `FOR UPDATE`, compares with `RETURNING`, both statements in one transaction) and when a move is made
+  (one process holds the cache), never per scan.
+  **What counts as news (CFI-7).** Learning a status is a change only after a Ticketmaster listing that
+  *said* the show was normal. Every decoded `ticketmaster.Event` carries `StatusKnown`; a listing cached
+  before 0033 has neither it nor a status, so it does not vote and gives its row no `as_of` (null, which
+  any listing may fill), and over a row with a null `as_of` a status is stored but `status_changed_at` is
+  left alone. Without this the first scans after a deploy announce every old cancellation to everyone who
+  saved the show. **A move keeps the time.** When the new row's status equals the old row's it takes the
+  old `status_changed_at` (if earlier or null), so moving a show that was already postponed is neither a
+  second postponement nor one for someone who saved after it. `MoveSaves` re-checks that the new answer is
+  newer in its own `UPDATE`. Merging merged shows keeps their per-event votes, and `ApplyMoves` is one
+  candidate lookup per batch. Migration 0033's down file drops the columns, so a rollback
+  keeps the older release working on `concerts.data`, whose status key it ignores.
 - **APNs routing is per device, and a notification carries its address in two
   halves.** A device token belongs to exactly one APNs environment and the
   other host answers `BadDeviceToken` — which `push.Error.IsUnregistered`
@@ -426,8 +458,18 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   single-act show the event with it — leaves that screen falling back to the
   pushed copy whose bookmark is still filled. The Saved tab therefore keeps an
   unsaved card until the next `load()`, reading "Not saved", which is also the
-  only way an accidental unsave is undoable.
-- **`GET /api/discover` is the one concert endpoint a stranger can call, and
+  only way an accidental unsave is undoable. **Labels are the other half, and
+  they are not the owner's alone** (CF-B43): flags, acts, links and the write
+  come from the owner, but a show's status is settled across the lists by
+  `EventStores.labelled`. An act's status is the one in the most recently read
+  list holding that act (`EventStore.readAt`, the time the request was *sent*,
+  set only on success, never by a bookmark tap), where no status means normal
+  and not "unknown"; `rescheduled_from` comes from Saved however old that copy
+  is; the event's status is worked out again from the acts of every list by the
+  server's rule (most alive wins), never copied, because a list can hold fewer
+  acts than the night has. A third list must supply `readAt`.
+- **`GET /api/discover` is the one concert *API* endpoint a stranger can call
+  (the share page below is the one page), and
   what makes that safe is what it cannot do.** It is served entirely from
   `concert_cache` (`db.ScanCachedConcerts` over the `tm:` prefix that
   `concerts.CachePrefixTicketmaster` and `cacheKey` share): no upstream call,
@@ -444,6 +486,36 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   undecodable payload, an empty area — answers `200` with `events: []`,
   because the caller is the first screen a stranger sees and both clients
   render nothing rather than an error there.
+- **`GET`/`HEAD /shows/{event_key}` (CF-B45a) is the public page a shared link
+  opens, and it is safe for the same reason: it reads `concerts` and
+  discover's cached candidate set and nothing else.** No user table, no
+  session, no cookie, no Ticketmaster call (CFI-5); no artist ID, genre, reason
+  or Spotify mark (CFI-1, CFI-2). **Whose names it prints is the part to keep.**
+  A stored row's artist name is a Spotify user's profile spelling (it stays,
+  as part of `DedupKey`, CFI-8), and the rows are only the acts somebody's scan
+  matched, so the page never prints one, nor chooses or orders by it. Names come
+  from `concerts.tm_lineup` (migration 0034: the Ticketmaster attraction names of
+  the listings merged into the row, `Concert.Lineup`, tagged `json:"-"` so it is
+  in no row body or response; written with `tm_event_ids` under the same
+  newest-answer rule, a fallback-only answer leaves it alone), or for a
+  discover-only show from the cached listing's full lineup. The title is the
+  first of the rows' `EventName`s that equals no lineup name; with neither a lineup
+  nor a title the page says "Concert at <venue>". The status is worked out from
+  every row first; then, while the show is on, canceled rows are dropped, and
+  then rows without a lineup when another has one, and the event is grouped once
+  from what is left, so time, links and title follow. The site's share sheet
+  carries the client's `event.name`, else "Concert at <venue>", and no artist. The key is `EventKey`, unchanged (CFI-8);
+  `concerts.event_key` is written by every upsert, and rows from before are
+  keyed in Go at start-up, in the background, locking in `dedup_key` order as
+  scans do, three tries a batch, a failure logged and never stopping the server.
+  Rows of one bill come from different scans, so a live row whose event IDs all
+  have a newer answer elsewhere is ignored (otherwise "most alive wins" lets an
+  old row sell tickets to a canceled show). A malformed key is a 404 without a
+  query; a replaced (moved) show redirects one step, to its direct replacement; a
+  past show is a 404 by the feed's own day rule; a source that cannot be read,
+  discover's backoff included, is a 503, never a 404. A trailing slash works.
+  Its own per-address limiter, `noindex` in the header and the markup,
+  `no-store` on every answer but a 200. Contract: `docs/specs/share-page.md`.
 - **What `/api/discover` cannot do is also why it needs feeding.** Serving it
   from `concert_cache` alone is what makes it safe, and it is what made it
   empty: every other row in that table is written by a signed-in user's scan,
@@ -537,8 +609,8 @@ These come from the design doc and from third-party ToS; getting them wrong has 
   with picks degrades to picks only, while any *other* affinity error still
   fails the scan rather than persisting a complete snapshot missing the whole
   profile. Tests that run a real scan use `testdb.Isolated`, a database of
-  their own, because cached `tm:` rows break `TestScanCachedConcerts` in the
-  shared one.
+  their own, because cached `tm:` rows in the shared database would be seen by
+  any test that reads a whole table (`TestScanCachedConcerts` itself uses one).
 - **Genre picks (CF-31) are the one cached listing truncated on purpose.**
   `user_genre_picks` holds top-level Ticketmaster Music genres only (capped at
   `db.MaxGenrePicks` = 5; sub-genres measured too sparse to be a feed), and

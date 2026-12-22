@@ -79,7 +79,16 @@ type DiscoverHandler struct {
 	// wait, serialised behind the mutex — the section is optional, and it
 	// must not become the slowest thing on the page while it is unavailable.
 	retryNotBefore time.Time
-	candidates     []concerts.Concert
+	// loadErr is why the last attempt failed, returned while the backoff holds
+	// and no set is held: nothing was loaded, and saying so is not the same as
+	// a set with no shows in it.
+	loadErr    error
+	candidates []concerts.Concert
+	// byEventKey indexes candidates by concerts.EventKey, built once when the
+	// set is loaded. The share page asks for one show by key, and hashing and
+	// normalizing every candidate per request, for a stranger, is the cost this
+	// avoids.
+	byEventKey map[string][]int
 }
 
 type discoverResponse struct {
@@ -143,9 +152,14 @@ func (h *DiscoverHandler) load(ctx context.Context) ([]concerts.Concert, error) 
 		return h.candidates, nil
 	}
 	if now.Before(h.retryNotBefore) {
-		// A recent attempt failed. Serve whatever we still hold — possibly
-		// nothing, which the caller renders as an empty section — rather
-		// than retrying on every request.
+		// A recent attempt failed. Serve whatever we still hold rather than
+		// retrying on every request. With nothing held that is an error, not
+		// an empty set: the discover endpoint renders both as an empty
+		// section, but the share page must tell "unavailable" from "not
+		// listed".
+		if h.candidates == nil {
+			return nil, h.loadErr
+		}
 		return h.candidates, nil
 	}
 	// Detached from the caller's context, with a deadline of its own: the
@@ -158,6 +172,7 @@ func (h *DiscoverHandler) load(ctx context.Context) ([]concerts.Concert, error) 
 	blobs, err := h.source()(loadCtx)
 	if err != nil {
 		h.retryNotBefore = now.Add(DiscoverFailureBackoff)
+		h.loadErr = err
 		// Keep serving the previous set if there is one: a database blip
 		// should cost freshness, not the whole section.
 		if h.candidates != nil {
@@ -166,13 +181,34 @@ func (h *DiscoverHandler) load(ctx context.Context) ([]concerts.Concert, error) 
 		return nil, err
 	}
 	h.retryNotBefore = time.Time{}
+	h.loadErr = nil
 	// The past-show floor is applied here, at decode time, and again per
 	// request would be redundant: the candidate set is at most
 	// DiscoverRefreshInterval old, which cannot cross a day boundary
 	// unnoticed for more than that.
 	h.candidates = concerts.FromCachedTicketmaster(blobs, startOfUTCDay(now))
+	h.byEventKey = make(map[string][]int, len(h.candidates))
+	for i, c := range h.candidates {
+		k := concerts.EventKey(c.LocalDay(), c.Venue, c.City)
+		h.byEventKey[k] = append(h.byEventKey[k], i)
+	}
 	h.loadedAt = now
 	return h.candidates, nil
+}
+
+// ShowCandidates returns the cached candidates that make up one show, by event
+// key, for the share page. An error means no set could be loaded.
+func (h *DiscoverHandler) ShowCandidates(ctx context.Context, eventKey string) ([]concerts.Concert, error) {
+	if _, err := h.load(ctx); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []concerts.Concert
+	for _, i := range h.byEventKey[eventKey] {
+		out = append(out, h.candidates[i])
+	}
+	return out, nil
 }
 
 func (h *DiscoverHandler) source() func(context.Context) ([][]byte, error) {

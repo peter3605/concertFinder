@@ -7,6 +7,8 @@ final class SavedModel {
     private(set) var events: [Event] = []
     private(set) var isLoading = false
     private(set) var error: APIError?
+    /// See `EventStore.readAt`.
+    private(set) var readAt: Date?
 
     private let api: APIClient
 
@@ -18,9 +20,15 @@ final class SavedModel {
     /// current UTC day — the same rule the feed uses. Nothing to filter here.
     func load() async {
         isLoading = events.isEmpty
+        let sentAt = Date()
         do {
             events = try await api.savedConcerts().events
+            readAt = sentAt
             error = nil
+        } catch is CancellationError {
+            // A tab switch, or a notification tap that took over, cancels the
+            // task this runs in. Nothing failed; an error here would sit on
+            // the Saved tab, and after `reset()` on the next account's.
         } catch let apiError as APIError {
             error = apiError
         } catch {
@@ -96,6 +104,7 @@ final class SavedModel {
     /// must not open the tab onto someone else's.
     func reset() {
         events = []
+        readAt = nil
         isLoading = false
         error = nil
     }
@@ -192,11 +201,22 @@ private struct SavedCard: View {
                 Text(event.date.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let label = event.statusLabel {
+                    ShowStatusBadge(label: label)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
             Divider()
             ForEach(event.acts) { act in
                 HStack {
-                    Text(act.artist.name).font(.subheadline.weight(.medium))
+                    // One VoiceOver stop, so "Canceled" is never read without
+                    // the artist it belongs to.
+                    HStack {
+                        Text(act.artist.name).font(.subheadline.weight(.medium))
+                        if let label = act.statusLabel(in: event) { ShowStatusBadge(label: label) }
+                    }
+                    .accessibilityElement(children: .combine)
                     Spacer()
                     // Rendered from the act's own flag and labelled exactly as
                     // `ActRow` does it, because the same act is reachable
@@ -221,5 +241,6 @@ private struct SavedCard: View {
         .padding(Metrics.gutter)
         .background(Color.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+        .contextMenu { ShowShareLink(event: event) }
     }
 }

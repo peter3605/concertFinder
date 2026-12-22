@@ -45,6 +45,10 @@ func billingOf(lineup []string, artist string) string {
 	return ""
 }
 
+// DropCombinedLead is dropCombinedLead for the share page, which orders a
+// lineup the way billing does.
+func DropCombinedLead(lineup []string) []string { return dropCombinedLead(lineup) }
+
 // dropCombinedLead removes a synthetic package attraction from the front of
 // the lineup.
 //

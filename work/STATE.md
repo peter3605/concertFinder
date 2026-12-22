@@ -12,12 +12,13 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Current task: CF-B42a, spec and brief to write
+- Current task: CF-B46, to brief
 - Fix round: 0
 
 ## Merge pieces
 
-- Piece 1 ends at the commit `CF-B41: prepare the iOS 1.2.0 release`.
+- Piece 1 ends at the commit `CF-B41: prepare the iOS 1.2.0 release` (c933cd4).
+- Piece 2 ends at the commit `CF-B45: share a show from the app (part 2 of 2)`.
 
 ## Done this run
 
@@ -29,6 +30,16 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - CF-B40: passed after 1 fix round (two lines of text and a test name).
 - CF-B41: passed first time, after one BLOCKED answer (tokens in the build tree).
 
+- CF-B42a: BLOCKED after 2 fix rounds, code in stash 85d4514f; holds up B42b, B42c and B44. See `BLOCKED.md`.
+- CF-B43a: passed after 2 fix rounds (920 Go tests). Four small follow-ups went into CF-B43b.
+- CF-B43b: passed after 1 fix round (922 Go tests). The orchestrator started implementer, tester and reviewer in one
+  batch by mistake, so they overlapped. Checked: the tester's final full run and the reviewer's re-read are both
+  after the last code change. One agent per step from here on.
+- CF-B43c: passed after 2 fix rounds (148 iOS tests). CF-B43 complete.
+- CF-B45a: passed after 2 fix rounds (992 Go tests), with an extra review before each round.
+- CF-B43-ci: a CF-B43c test raced on the slower CI runner; its waits now match its assertions (b2cd6e7).
+- CF-B45b: passed first time (158 iOS tests). CF-B45 complete.
+
 ## Decisions and plan changes
 
 - `origin/main` checked 2026-12-21: nothing the loop's branch lacks.
@@ -37,5 +48,13 @@ Run started 2026-12-21, stopped once at the build governor's limit, resumed the 
 - Slow checks: the two full scripts run side by side where a task needs both (`docs/conventions.md`, Tests).
 - CF-B40 goes ahead: songkick.com said on 2026-12-21 that it cannot process new API key applications.
 - One agent at a time, `Explore` included: a second one beside the tester is what met the governor's limit.
-- To fold into CF-B42a (server): the two comment-only "Should fix" items in `work/reports/CF-B40-review.md`.
+- In the CF-B42a stash: the two comment-only "Should fix" items in `work/reports/CF-B40-review.md`.
 - `scripts/ios-test.sh` wrote two of the shell's tokens into the git-ignored `ios/build` (found by `check-release-ready.sh`, CF-B41). Nothing reached git or `.loop`. Folder deleted; the script now scrubs its environment.
+- CF-B42 split into a (server), b (site), c (app). Decision 0001, spec `docs/specs/pick-alerts.md`.
+- CF-B43 split into a (server, email), b (site), c (app). Decision 0002 covers CF-B44's ledger too. Migration 0033 is now CF-B43a's.
+- For CF-B44: the `sales.*` fields are still to be confirmed in Ticketmaster's docs; the first read could not see that section.
+- CF-B43a: an extra review ran before the last fix round, so that one round covers the tester's and the reviewer's findings. Do this for big tasks from now on.
+- CF-B45 split into a (server, site; takes the CF-B43 leftovers) and b (app). Spec `docs/specs/share-page.md`.
+- To fold into CF-B45b (app): two comments, `FeedModel.openEvent` and `RootView.swift:112` (wording in `CF-B43c-review.md`).
+- Possible story for Peter (not logged as Needs Peter yet): a bill whose Ticketmaster rows are all canceled reads as on
+  when an artist's-own-site row sits beside it, in the feed and on the share page alike (`CF-B45a-review.md`, final).

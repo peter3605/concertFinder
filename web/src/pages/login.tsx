@@ -97,8 +97,10 @@ export default function LoginPage() {
   // callback also passes an unspent code back on a refusal, so it is still
   // there when the person tries email instead.
   const [invite, setInvite] = useState(params.get('invite') ?? '');
+  // ?ask=1 (the share page's "Ask for an invite", CF-B45a) opens the Create an
+  // account tab with the request form open; with invites off it is just the tab.
   const [tab, setTab] = useState<Tab>(
-    refusal ? refusal.tab : params.get('invite') ? 'create' : 'signin',
+    refusal ? refusal.tab : params.get('invite') || params.get('ask') ? 'create' : 'signin',
   );
 
   useEffect(() => {
@@ -248,7 +250,7 @@ export default function LoginPage() {
               )}
               {/* Under the invite field, and only while there is a gate to
                   ask past (CF-B38). */}
-              {inviteRequired && <InviteRequest />}
+              {inviteRequired && <InviteRequest startOpen={Boolean(params.get('ask'))} />}
               {!spotifyOnly && (
                 <>
                   <AppleSlot>

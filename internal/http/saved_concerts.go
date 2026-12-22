@@ -67,6 +67,18 @@ func (h *SavedConcertsHandler) List(w http.ResponseWriter, r *http.Request) {
 	for i := range saved {
 		saved[i].Saved = true
 	}
+	// A save that followed a moved show says where it came from, and a show
+	// with no status of its own reads "rescheduled" (CF-B43). Per person: it
+	// comes from their own save row, never from the shared one.
+	for i, row := range rows {
+		if row.MovedFrom == "" {
+			continue
+		}
+		saved[i].RescheduledFrom = row.MovedFrom
+		if saved[i].Status == "" {
+			saved[i].Status = concerts.StatusRescheduled
+		}
+	}
 	subscribed, err := db.GetSubscribedArtistIDs(r.Context(), h.Pool, u.ID)
 	if err != nil {
 		slog.Warn("saved concerts: subscribed lookup failed", "err", err, "user", u.ID)

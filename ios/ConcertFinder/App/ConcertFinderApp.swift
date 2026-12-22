@@ -23,6 +23,7 @@ struct ConcertFinderApp: App {
                 .environment(container.picks)
                 .environment(container.onboarding)
                 .environment(container)
+                .environment(\.siteBaseURL, container.baseURL)
                 .task {
                     appDelegate.container = container
                     await container.start()
@@ -123,6 +124,9 @@ final class AppContainer {
             self.picks.reset()
             self.onboarding.reset()
             self.selectedTab = .feed
+            // A tap held for the account that just left would open its show
+            // for the next one, or tell it the show is missing.
+            self.pendingEventKey = nil
             // Awaited, and last: on the deliberate sign-out path this runs
             // while the session token is still valid, which is the only
             // moment the server will honour a deregistration.
@@ -169,6 +173,15 @@ final class AppContainer {
         if let eventKey = components.queryItems?.first(where: { $0.name == "event_key" })?.value {
             pendingEventKey = eventKey
         }
+    }
+
+    /// Opens the show a tap named, then clears the key. A newer key set while
+    /// this runs is left for its own run.
+    func openPendingEvent() async {
+        guard let key = pendingEventKey else { return }
+        selectedTab = .feed
+        await feed.openEvent(withKey: key, saved: saved)
+        if pendingEventKey == key { pendingEventKey = nil }
     }
 
     func handle(notification userInfo: [AnyHashable: Any]) {
@@ -236,7 +249,21 @@ private final class SessionInvalidationBridge: SessionInvalidationHandler, @unch
 
 /// Only exists for the two APNs callbacks, which have no SwiftUI equivalent.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    @MainActor var container: AppContainer?
+    /// A tap that launches the app can arrive before the scene hands us the
+    /// container; the key waits here and is delivered when it does.
+    @MainActor private var earlyEventKey: String?
+    @MainActor var container: AppContainer? {
+        didSet {
+            if let key = earlyEventKey, let container {
+                earlyEventKey = nil
+                container.pendingEventKey = key
+            }
+        }
+    }
+
+    @MainActor func deliver(eventKey: String) {
+        if let container { container.pendingEventKey = eventKey } else { earlyEventKey = eventKey }
+    }
 
     func application(
         _ application: UIApplication,
@@ -278,7 +305,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let keys = PushDeepLink(userInfo: userInfo)
         await MainActor.run { [weak self] in
             guard let keys else { return }
-            self?.container?.pendingEventKey = keys.eventKey
+            self?.deliver(eventKey: keys.eventKey)
         }
     }
 

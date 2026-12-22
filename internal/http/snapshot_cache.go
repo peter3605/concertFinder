@@ -20,6 +20,10 @@ import (
 // when the scan worker writes a new snapshot with a fresh timestamp — no
 // pub/sub needed. Cache misses just do the full assembly path.
 //
+// A change to a stored show's status, or a show replaced by a move, does not
+// move anyone's computed_at, so each entry also carries db.ShowGeneration as
+// read before its rows were loaded; a read under a newer generation misses.
+//
 // Threadsafe. Bound is a soft cap; entries above the cap get LRU-evicted.
 type SnapshotCache struct {
 	mu    sync.Mutex
@@ -30,6 +34,7 @@ type SnapshotCache struct {
 
 type snapshotCacheEntry struct {
 	key      string
+	gen      uint64
 	concerts []concerts.Concert
 }
 
@@ -45,28 +50,33 @@ func snapKey(userID uuid.UUID, locationKey string, computedAt time.Time) string 
 }
 
 // Get returns the cached assembled concerts for a snapshot, if any.
-func (c *SnapshotCache) Get(userID uuid.UUID, locationKey string, computedAt time.Time) ([]concerts.Concert, bool) {
+func (c *SnapshotCache) Get(userID uuid.UUID, locationKey string, computedAt time.Time, gen uint64) ([]concerts.Concert, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	el, ok := c.items[snapKey(userID, locationKey, computedAt)]
 	if !ok {
 		return nil, false
 	}
+	e := el.Value.(*snapshotCacheEntry)
+	if e.gen != gen { // a stored status or a replaced show changed since (db.ShowGeneration)
+		return nil, false
+	}
 	c.order.MoveToFront(el)
-	return el.Value.(*snapshotCacheEntry).concerts, true
+	return e.concerts, true
 }
 
 // Put stores an assembled snapshot. Evicts oldest when over capacity.
-func (c *SnapshotCache) Put(userID uuid.UUID, locationKey string, computedAt time.Time, cs []concerts.Concert) {
+func (c *SnapshotCache) Put(userID uuid.UUID, locationKey string, computedAt time.Time, gen uint64, cs []concerts.Concert) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	key := snapKey(userID, locationKey, computedAt)
 	if el, ok := c.items[key]; ok {
-		el.Value.(*snapshotCacheEntry).concerts = cs
+		e := el.Value.(*snapshotCacheEntry)
+		e.concerts, e.gen = cs, gen
 		c.order.MoveToFront(el)
 		return
 	}
-	el := c.order.PushFront(&snapshotCacheEntry{key: key, concerts: cs})
+	el := c.order.PushFront(&snapshotCacheEntry{key: key, gen: gen, concerts: cs})
 	c.items[key] = el
 	for c.order.Len() > c.max {
 		oldest := c.order.Back()

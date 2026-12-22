@@ -88,6 +88,11 @@ func (w *SendPushWorker) Work(ctx context.Context, job *river.Job[SendPushArgs])
 	if err := applyUserArtistRefs(ctx, w.Pool, job.Args.UserID, keys, fresh); err != nil {
 		return err
 	}
+	// Not a canceled show, whatever it was when this was queued (CF-B43).
+	fresh, err = dropCanceledNow(ctx, w.Pool, fresh)
+	if err != nil {
+		return err
+	}
 	if len(fresh) == 0 {
 		return nil
 	}
@@ -167,30 +172,11 @@ func sendRound(ctx context.Context, sender pushSender, events []concerts.Event, 
 	var res sendResult
 	for _, ev := range events {
 		n := notificationFor(ev)
-		failed := false
-		for _, d := range devices {
-			err := sender.Send(ctx, addressedTo(n, d))
-			if err == nil {
-				res.Sent++
-				continue
-			}
-			var apnsErr *push.Error
-			if errors.As(err, &apnsErr) && apnsErr.IsUnregistered() {
-				// The app was uninstalled or the token was reissued. An
-				// environment mismatch cannot land here: each token now goes
-				// to its own host, and a host the key is not authorized for
-				// is refused before the request. So reaching here really does
-				// mean the token is dead.
-				retire(d)
-				res.Retired++
-				continue
-			}
-			// Transient: let river retry the job.
-			slog.Warn("push: send failed", "err", err, "user", userID)
-			res.Transient++
-			failed = true
-		}
-		if failed {
+		sent, retired, transient := sendToDevices(ctx, sender, n, devices, userID, retire)
+		res.Sent += sent
+		res.Retired += retired
+		res.Transient += transient
+		if transient > 0 {
 			continue
 		}
 		for _, a := range ev.Acts {
@@ -198,6 +184,36 @@ func sendRound(ctx context.Context, sender pushSender, events []concerts.Event, 
 		}
 	}
 	return res
+}
+
+// sendToDevices delivers one notification to every device and counts what
+// happened: placed with APNs, refused for a token that is dead (and retired),
+// and rejected in a way a retry could still fix. Shared by the new-show
+// round above and the notice about a saved show, so a dead token is handled one
+// way in both (CF-B43).
+func sendToDevices(ctx context.Context, sender pushSender, n push.Notification, devices []db.Device, userID uuid.UUID, retire func(db.Device)) (sent, retired, transient int) {
+	for _, d := range devices {
+		err := sender.Send(ctx, addressedTo(n, d))
+		if err == nil {
+			sent++
+			continue
+		}
+		var apnsErr *push.Error
+		if errors.As(err, &apnsErr) && apnsErr.IsUnregistered() {
+			// The app was uninstalled or the token was reissued. An
+			// environment mismatch cannot land here: each token now goes
+			// to its own host, and a host the key is not authorized for
+			// is refused before the request. So reaching here really does
+			// mean the token is dead.
+			retire(d)
+			retired++
+			continue
+		}
+		// Transient: let river retry the job.
+		slog.Warn("push: send failed", "err", err, "user", userID)
+		transient++
+	}
+	return sent, retired, transient
 }
 
 // addressedTo stamps a rendered notification with one device's address.
@@ -286,6 +302,11 @@ func notificationFor(ev concerts.Event) push.Notification {
 	body := fmt.Sprintf("%s · %s", ev.Venue, ev.LocalDayTime().Format("Mon, Jan 2"))
 	if ev.City != "" {
 		body = fmt.Sprintf("%s, %s · %s", ev.Venue, ev.City, ev.LocalDayTime().Format("Mon, Jan 2"))
+	}
+	// A postponed or rescheduled show may still be announced, and says so
+	// (CF-B43). A canceled one never gets here.
+	if l := concerts.StatusLabel(ev.Status); l != "" {
+		body = l + " · " + body
 	}
 	dedupKey := ev.Acts[0].DedupKey
 	return push.Notification{

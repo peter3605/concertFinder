@@ -2,10 +2,10 @@
 //
 // Most database-backed tests here share the one database TEST_DATABASE_URL
 // names, and packages run in parallel against it. That is cheap and usually
-// fine, but some tests read table-wide state: internal/db's
-// TestScanCachedConcerts counts every tm: row in concert_cache, so any other
-// package that runs a real Ticketmaster fetch at the same moment fails it.
-// A test that has to do exactly that -- drive a real scan end to end -- uses
+// fine, but some tests read table-wide state (internal/db's
+// TestScanCachedConcerts counts every tm: row in concert_cache, and uses
+// Isolated itself), so a real Ticketmaster fetch in the shared database can
+// break such a test. A test that has to do exactly that -- drive a real scan end to end -- uses
 // Isolated instead, and its rows cannot be seen by anyone else's.
 //
 // This is a non-test package only so that several test packages can share

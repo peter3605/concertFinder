@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { Bell, MapPin, Star, Ticket } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bell, MapPin, Share2, Star, Ticket } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { SOURCE_LABELS, type Act, type Event } from '@/lib/types';
+import { showStatusLabel } from '@/lib/show-status';
+import { shareButtonLabel, shareShow, showUrl } from '@/lib/share';
 import { cn } from '@/lib/utils';
 
 type Props = {
@@ -36,6 +38,14 @@ function formatDay(iso: string): string {
 // save and subscribe controls because both are per-artist.
 export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
   const [expanded, setExpanded] = useState(false);
+  // What the last share did, for the line under the header: 'copied' fades
+  // after a few seconds; 'manual' stays until the person has the link.
+  const [shareNote, setShareNote] = useState<'copied' | 'manual' | null>(null);
+  useEffect(() => {
+    if (shareNote !== 'copied') return;
+    const t = setTimeout(() => setShareNote(null), 3000);
+    return () => clearTimeout(t);
+  }, [shareNote]);
   // The server groups by event_key and every event it emits has at least one
   // act, so this is defence rather than a case we expect. It is worth having
   // because the alternative is not a bad card: `acts[0]` on an empty array is
@@ -48,6 +58,12 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
   const hidden = event.acts.length - shown.length;
   const place = `${event.venue}, ${event.city}${event.state ? `, ${event.state}` : ''}`;
   const solo = event.acts[0];
+  // The label sits on the event; an act whose status differs from the event's
+  // also shows its own (a mixed bill: one canceled show in a building does not
+  // cancel another there that night). An act that matches the event shows none.
+  const eventLabel = showStatusLabel(event);
+  const canceled = event.status === 'canceled';
+  const shareLabel = shareButtonLabel(multi ? event.venue : solo.artist.name, formatDay(event.date));
 
   return (
     <Card className="transition-shadow hover:shadow-md">
@@ -57,6 +73,7 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
             <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
               <span>{formatDay(event.date)}</span>
               {event.is_festival && <Badge variant="muted">Festival</Badge>}
+              <StatusLabel text={eventLabel ?? (multi ? null : showStatusLabel(solo))} status={event.status ?? solo.status} />
             </div>
             {multi ? (
               <>
@@ -98,14 +115,47 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
           {/* A single-act card keeps its controls in the corner, where they
               have always been. A multi-act card has one pair per artist
               below, so a corner pair would be ambiguous. */}
-          {!multi && onToggleSave && onToggleSubscribe && (
-            <ActControls
-              act={solo}
-              onToggleSave={onToggleSave}
-              onToggleSubscribe={onToggleSubscribe}
-            />
-          )}
+          <div className="flex shrink-0 gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={async () => {
+                const r = await shareShow(event);
+                setShareNote(r === 'copied' || r === 'manual' ? r : null);
+              }}
+              aria-label={shareLabel}
+              title={shareLabel}
+              className="text-muted-foreground"
+            >
+              <Share2 />
+            </Button>
+            {!multi && onToggleSave && onToggleSubscribe && (
+              <ActControls
+                act={solo}
+                onToggleSave={onToggleSave}
+                onToggleSubscribe={onToggleSubscribe}
+              />
+            )}
+          </div>
         </div>
+
+        {shareNote === 'copied' && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Link copied
+          </p>
+        )}
+        {shareNote === 'manual' && (
+          <div role="status" className="flex flex-col gap-1 text-sm text-muted-foreground">
+            <label htmlFor={`share-${event.event_key}`}>Copy this link to share the show</label>
+            <input
+              id={`share-${event.event_key}`}
+              readOnly
+              value={showUrl(event)}
+              onFocus={(e) => e.currentTarget.select()}
+              className="w-full rounded-md border bg-background px-2 py-1 text-foreground"
+            />
+          </div>
+        )}
 
         {multi && (
           <ul className="flex flex-col divide-y divide-border/60 border-y border-border/60">
@@ -115,6 +165,7 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
                   <span className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium">{a.artist.name}</span>
                     <BillingLabel billing={a.billing} />
+                    {((a.status ?? '') !== (event.status ?? '') || (a.rescheduled_from ?? '') !== (event.rescheduled_from ?? '')) && <StatusLabel text={showStatusLabel(a)} status={a.status} />}
                   </span>
                   <ActReason reason={a.reason} />
                   {a.artist.genres && a.artist.genres.length > 0 && (
@@ -159,20 +210,50 @@ export function EventCard({ event, onToggleSave, onToggleSubscribe }: Props) {
           </div>
         )}
 
-        {event.links.length > 0 && (
-          <div className="flex flex-wrap gap-2 border-t border-border/60 pt-3">
-            {event.links.map((l) => (
-              <Button key={l.url} variant="outline" size="sm" asChild>
-                <a href={l.url} target="_blank" rel="noreferrer">
-                  <Ticket className="h-3.5 w-3.5" />
-                  {SOURCE_LABELS[l.source] ?? l.source}
+        {event.links.length > 0 &&
+          (canceled ? (
+            // Nothing to buy: the link stays so the person can read what the
+            // seller says, as plain text.
+            <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-sm">
+              {event.links.map((l) => (
+                <a
+                  key={l.url}
+                  href={l.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                >
+                  {event.links.length > 1
+                    ? `${SOURCE_LABELS[l.source] ?? l.source} event page`
+                    : 'Event page'}
                 </a>
-              </Button>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2 border-t border-border/60 pt-3">
+              {event.links.map((l) => (
+                <Button key={l.url} variant="outline" size="sm" asChild>
+                  <a href={l.url} target="_blank" rel="noreferrer">
+                    <Ticket className="h-3.5 w-3.5" />
+                    {SOURCE_LABELS[l.source] ?? l.source}
+                  </a>
+                </Button>
+              ))}
+            </div>
+          ))}
       </CardContent>
     </Card>
+  );
+}
+
+// The status word as text in a badge, so it does not depend on color alone.
+// Canceled is the one that must stand out.
+function StatusLabel({ text, status }: { text: string | null; status?: string }) {
+  if (!text) return null;
+  return (
+    <Badge variant={status === 'canceled' ? 'default' : 'secondary'} className="normal-case tracking-normal">
+      {text}
+    </Badge>
   );
 }
 

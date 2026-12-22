@@ -1,6 +1,11 @@
 package concerts
 
-import "time"
+import (
+	"sort"
+	"time"
+
+	"github.com/peterho/concertfinder/internal/ticketmaster"
+)
 
 // Source identifies where a ticket link came from. Ordering matters — smaller
 // values sort earlier (design §6).
@@ -75,6 +80,12 @@ type Act struct {
 	// in Ticketmaster's attraction array, which Ticketmaster does not promise
 	// is billing order, and no other source supplies one at all.
 	Billing string `json:"billing,omitempty"`
+	// Status is "canceled", "postponed", "rescheduled" or absent (normal): this
+	// act's own row's status (CF-B43). Never an input to DedupKey or EventKey.
+	Status string `json:"status,omitempty"`
+	// RescheduledFrom is the venue day the viewer first saved, set on the saved
+	// list only, when their save followed the show to a new date.
+	RescheduledFrom string `json:"rescheduled_from,omitempty"`
 }
 
 // Event is one show — a single (date, venue, city) — carrying every artist
@@ -116,6 +127,13 @@ type Event struct {
 	// IsFestival is Ticketmaster's own classification, not a guess from the
 	// name. Sparse: false means "not marked", not "definitely not one".
 	IsFestival bool `json:"is_festival,omitempty"`
+	// Status is the most alive status among the acts (MoreAlive), so one
+	// canceled show in a building does not cancel another there that night:
+	// the card says canceled only when every act on it is. RescheduledFrom is
+	// set only when every act carries the same one. A mixed event's label sits
+	// on its acts (CF-B43).
+	Status          string `json:"status,omitempty"`
+	RescheduledFrom string `json:"rescheduled_from,omitempty"`
 }
 
 // Concert is the canonical shape returned to the frontend. One row per
@@ -154,4 +172,191 @@ type Concert struct {
 	EventName  string `json:"event_name,omitempty"`
 	IsFestival bool   `json:"is_festival,omitempty"`
 	Billing    string `json:"billing,omitempty"`
+	// Status is what Ticketmaster says about the show (StatusCanceled,
+	// StatusPostponed, StatusRescheduled), absent when normal. It lives in the
+	// shared row: it is a fact about the event, not about a viewer (CFI-1).
+	Status string `json:"status,omitempty"`
+	// RescheduledFrom is applied per request from the viewer's own save; it is
+	// never written to the shared row.
+	RescheduledFrom string `json:"rescheduled_from,omitempty"`
+
+	// AsOf is when Ticketmaster answered with the newest listing merged into
+	// this concert; zero for one that has none (the fallback chain). EventIDs
+	// are the Ticketmaster event IDs merged into it. Both are stored in their
+	// own columns and appear in no response and no row body.
+	AsOf     time.Time `json:"-"`
+	EventIDs []string  `json:"-"`
+	// Lineup is the attraction names of the Ticketmaster listings merged into
+	// this concert, in Ticketmaster's order, seat packages already dropped. It is
+	// the only place the public share page takes artist names from: Artist.Name
+	// is the profile's spelling for a Spotify user's scan (CFI-1). Stored in its
+	// own column (tm_lineup), never in the row body, so a body cannot carry it
+	// into any response.
+	Lineup []string `json:"-"`
+	// voted records that Status came from a Ticketmaster listing. Only those
+	// vote when listings merge, so a fallback listing (always "normal" because
+	// it knows nothing) cannot outvote a canceled one.
+	voted bool
+	// votes is the newest Ticketmaster answer per event ID merged into this
+	// concert, which Status is the most alive of. Only the Merger writes it.
+	votes map[string]vote
+}
+
+// The statuses a show can carry, spelled as Ticketmaster's package spells them.
+const (
+	StatusCanceled    = ticketmaster.StatusCanceled
+	StatusPostponed   = ticketmaster.StatusPostponed
+	StatusRescheduled = ticketmaster.StatusRescheduled
+)
+
+// aliveness ranks a status from most alive (0) to least. Anything unrecognised
+// ranks as normal, the safe reading.
+func aliveness(s string) int {
+	switch s {
+	case StatusRescheduled:
+		return 1
+	case StatusPostponed:
+		return 2
+	case StatusCanceled:
+		return 3
+	}
+	return 0
+}
+
+// MoreAlive returns the more alive of two statuses: normal, then rescheduled,
+// postponed, canceled. It is symmetric and associative, so merging listings
+// gives the same result in any order.
+func MoreAlive(a, b string) string {
+	if aliveness(b) < aliveness(a) {
+		return b
+	}
+	return a
+}
+
+// mergeNames returns the union of two name lists in first-seen order (a is
+// Ticketmaster's order, b adds what it lacks), never aliasing either. Names
+// are compared exactly: the page folds spelling variants with Normalize.
+func mergeNames(a, b []string) []string {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(a)+len(b))
+	out := make([]string, 0, len(a)+len(b))
+	for _, list := range [][]string{a, b} {
+		for _, n := range list {
+			if n == "" {
+				continue
+			}
+			if _, ok := seen[n]; ok {
+				continue
+			}
+			seen[n] = struct{}{}
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// lineupNames is the names of a listing's attractions, in its order.
+func lineupNames(lineup []ticketmaster.Attraction) []string {
+	var out []string
+	for _, a := range lineup {
+		if a.Name != "" {
+			out = append(out, a.Name)
+		}
+	}
+	return mergeNames(out, nil)
+}
+
+// mergeIDs returns the sorted union of two ID lists, never aliasing either.
+func mergeIDs(a, b []string) []string {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(a)+len(b))
+	out := make([]string, 0, len(a)+len(b))
+	for _, list := range [][]string{a, b} {
+		for _, id := range list {
+			if id == "" {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// StatusLabel is the word people read for a status, the same on every surface:
+// "Canceled", "Postponed", "Rescheduled", and "" for a show with none and for a
+// value nobody recognises (CF-B43).
+func StatusLabel(status string) string {
+	switch status {
+	case StatusCanceled:
+		return "Canceled"
+	case StatusPostponed:
+		return "Postponed"
+	case StatusRescheduled:
+		return "Rescheduled"
+	}
+	return ""
+}
+
+// vote is what one Ticketmaster listing of an event said, and when.
+type vote struct {
+	status string
+	asOf   time.Time
+}
+
+// recordVote adds a Ticketmaster listing's answer and recomputes Status. Per
+// event ID the newest answer stands (the more alive one on a tie, so the
+// result is the same in any order); across IDs the most alive wins. A listing
+// that is not Ticketmaster's votes on nothing. A concert that is itself the
+// result of a merge brings its per-ID votes, not just its one Status, so
+// merging merged shows gives what merging the raw listings once would.
+func (c *Concert) recordVote(from Concert) {
+	if !from.voted {
+		return
+	}
+	if c.votes == nil {
+		c.votes = map[string]vote{}
+	}
+	if len(from.votes) > 0 {
+		for id, v := range from.votes {
+			c.takeVote(id, v)
+		}
+	} else {
+		ids := from.EventIDs
+		if len(ids) == 0 {
+			ids = []string{"#" + from.DedupKey} // no ID to tell copies apart by
+		}
+		for _, id := range ids {
+			c.takeVote(id, vote{from.Status, from.AsOf})
+		}
+	}
+	status := ""
+	first := true
+	for _, v := range c.votes {
+		if first {
+			status, first = v.status, false
+		} else {
+			status = MoreAlive(status, v.status)
+		}
+	}
+	c.Status, c.voted = status, true
+}
+
+// takeVote keeps the newest answer about one event ID, the more alive one on a tie.
+func (c *Concert) takeVote(id string, v vote) {
+	cur, ok := c.votes[id]
+	switch {
+	case !ok, v.asOf.After(cur.asOf):
+		c.votes[id] = v
+	case v.asOf.Equal(cur.asOf):
+		c.votes[id] = vote{MoreAlive(cur.status, v.status), cur.asOf}
+	}
 }

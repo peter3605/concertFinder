@@ -204,8 +204,11 @@ func (h *ConcertsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		// Cache lookup keyed on (user, location, computed_at). A new scan
 		// bumps computed_at and misses the cache; the new payload is
 		// installed on next request.
+		// Read before the rows are, so a change landing meanwhile leaves the
+		// entry stored under the older number and the next read refills it.
+		gen := db.ShowGeneration()
 		if h.SnapshotCache != nil {
-			if cs, ok := h.SnapshotCache.Get(u.ID, locKey, snap.ComputedAt); ok {
+			if cs, ok := h.SnapshotCache.Get(u.ID, locKey, snap.ComputedAt, gen); ok {
 				found = cs
 			}
 		}
@@ -228,7 +231,7 @@ func (h *ConcertsHandler) Get(w http.ResponseWriter, r *http.Request) {
 				concerts.ApplyArtistRefs(assembled, refs)
 				found = assembled
 				if h.SnapshotCache != nil {
-					h.SnapshotCache.Put(u.ID, locKey, snap.ComputedAt, assembled)
+					h.SnapshotCache.Put(u.ID, locKey, snap.ComputedAt, gen, assembled)
 				}
 			}
 		}

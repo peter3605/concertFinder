@@ -109,16 +109,15 @@ struct MainTabView: View {
         // see *that* card. Switching tabs was as far as this went, so the
         // notification opened a feed the user then had to scroll for.
         //
-        // Clearing the key afterwards is the other half: `onChange` fires on a
-        // change, so leaving the previous key in place made a second
-        // notification about the same event a silent no-op.
-        .onChange(of: container.pendingEventKey) { _, key in
-            guard let key else { return }
-            container.selectedTab = .feed
-            Task {
-                await feed.openEvent(withKey: key)
-                container.pendingEventKey = nil
-            }
+        // Clearing the key afterwards is the other half: a task keyed on a
+        // value runs on a change, so leaving the previous key in place made a
+        // second notification about the same event a silent no-op.
+        //
+        // `task(id:)` rather than `onChange`: a tap that launches the app sets
+        // the key before this view exists, and `onChange` only reports changes
+        // after it appears, so that tap was lost.
+        .task(id: container.pendingEventKey) {
+            await container.openPendingEvent()
         }
     }
 

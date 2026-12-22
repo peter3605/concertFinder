@@ -168,6 +168,10 @@ func main() {
 	}
 	migCancel()
 
+	// Key the shows stored before migration 0034 so their links resolve. In the
+	// background, and a failure is logged and never stops the start (CF-B45a).
+	concerts.FillEventKeysInBackground(context.Background(), pool)
+
 	// Wire dependencies before mounting routes. Hoisting these out of the
 	// router closure means shutdown handlers below can see them.
 	var (
@@ -565,6 +569,22 @@ func main() {
 				"bundle", cfg.APNSBundleID)
 		}
 		river.AddWorker(workers, &jobs.SendPushWorker{Pool: pool, APNs: apnsClient})
+		// Notices about a saved show that was canceled or postponed (CF-B43):
+		// an hourly sweep queues one send per person and channel that is owed
+		// something, and the send delivers it. No setting: both ride the
+		// existing alert switches.
+		sweepNotices := &jobs.SweepShowNoticesWorker{Pool: pool}
+		river.AddWorker(workers, sweepNotices)
+		noticeWorker := &jobs.SendShowNoticeWorker{
+			Pool:             pool,
+			Sender:           emailSender,
+			UnsubscribeBase:  cfg.SiteBaseURL,
+			UnsubscribeToken: unsubscribeH.Token,
+		}
+		if apnsClient != nil {
+			noticeWorker.Push = apnsClient
+		}
+		river.AddWorker(workers, noticeWorker)
 		river.AddWorker(workers, &jobs.JanitorWorker{Pool: pool})
 		// Registered whether or not Apple is configured now, so a revocation
 		// queued while it was keeps retrying (and lands once it is again)
@@ -635,6 +655,14 @@ func main() {
 				func() (river.JobArgs, *river.InsertOpts) { return jobs.JanitorArgs{}, nil },
 				&river.PeriodicJobOpts{ID: "daily_janitor", RunOnStart: false},
 			),
+			// Hourly, at a quarter past: wall clock, so a deploy does not move
+			// it (jobs.HourlyAt). Nothing in the job depends on the cadence;
+			// what is owed comes from the database.
+			river.NewPeriodicJob(
+				jobs.HourlyAt(15),
+				func() (river.JobArgs, *river.InsertOpts) { return jobs.SweepShowNoticesArgs{}, nil },
+				&river.PeriodicJobOpts{ID: "hourly_show_notices", RunOnStart: false},
+			),
 			river.NewPeriodicJob(
 				jobs.DailyAt(cfg.DailySeedHourUTC, 0),
 				func() (river.JobArgs, *river.InsertOpts) { return jobs.SeedDiscoverArgs{}, nil },
@@ -654,6 +682,7 @@ func main() {
 		fanoutScan.Client = riverClient
 		fanoutDigest.Client = riverClient
 		scanWorker.River = riverClient
+		sweepNotices.Client = riverClient
 
 		concertsH = &webhttp.ConcertsHandler{
 			Pool:               pool,
@@ -754,6 +783,10 @@ func main() {
 	// issues a handful of calls, so this is roughly two orders of magnitude
 	// above real use — the aim is a ceiling, not a quota.
 	apiLimiter := auth.NewIPRateLimit(20, 60)
+	// One instance for the process. The handler holds the decoded candidate set
+	// (DiscoverRefreshInterval), so a per-request one would be an empty cache
+	// every time, i.e. no cache at all. The share page (below) reads it too.
+	discoverH := &webhttp.DiscoverHandler{Pool: pool}
 	r.Route("/api", func(api chi.Router) {
 		api.Use(apiLimiter.Middleware)
 		// Unknown /api/* paths return a JSON 404 rather than falling through
@@ -804,10 +837,8 @@ func main() {
 		// and its refresh decodes thousands of cached payloads. 2/s with
 		// burst 20 is far above a page that calls it once on load.
 		discoverLimiter := auth.NewIPRateLimit(2, 20)
-		// One instance for the process. The handler holds the decoded
-		// candidate set (DiscoverRefreshInterval), so a per-request one would
-		// be an empty cache every time, i.e. no cache at all.
-		discoverH := &webhttp.DiscoverHandler{Pool: pool}
+		// discoverH is built above, outside the route: the share page reads
+		// the same candidate set.
 		api.With(discoverLimiter.Middleware).Get("/discover", discoverH.Get)
 		api.Get("/site-info", (&webhttp.SiteInfoHandler{
 			ContactEmail:  cfg.ContactEmail,
@@ -949,6 +980,13 @@ func main() {
 	// unauthenticated page that reads the database.
 	emailPageLimiter := auth.NewIPRateLimit(2, 20)
 	r.With(emailPageLimiter.Middleware).Get(auth.EmailLinkPath, emailLoginH.HandleConfirmPage)
+
+	// The page a shared link opens (CF-B45a). Public, read-only, before the SPA
+	// catch-all, and its own limiter as strict as discover's: it reads the
+	// database for a stranger. HEAD is routed too, for link-preview fetchers.
+	showLimiter := auth.NewIPRateLimit(2, 20)
+	showH := &webhttp.ShowHandler{Pool: pool, Discover: discoverH, BaseURL: cfg.SiteBaseURL, AppStoreURL: webhttp.AppStoreURL}
+	showH.Mount(r, showLimiter.Middleware)
 
 	spaHandler := spa.Handler()
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { spaHandler.ServeHTTP(w, r) })

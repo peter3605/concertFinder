@@ -11,17 +11,25 @@ import (
 // GetCachedConcerts returns the cached blob if fetched_at is within ttl.
 // (nil, false, nil) on miss or stale.
 func GetCachedConcerts(ctx context.Context, pool *pgxpool.Pool, key string, ttl time.Duration) ([]byte, bool, error) {
-	const q = `SELECT results FROM concert_cache WHERE cache_key = $1 AND fetched_at > $2`
+	blob, _, ok, err := GetCachedConcertsAt(ctx, pool, key, ttl)
+	return blob, ok, err
+}
+
+// GetCachedConcertsAt is GetCachedConcerts that also says when the row was
+// fetched, which is the moment Ticketmaster answered (CF-B43: a listing served
+// from the cache is exactly that old, and an older answer must never overwrite
+// a newer stored show).
+func GetCachedConcertsAt(ctx context.Context, pool *pgxpool.Pool, key string, ttl time.Duration) (blob []byte, fetchedAt time.Time, ok bool, err error) {
+	const q = `SELECT results, fetched_at FROM concert_cache WHERE cache_key = $1 AND fetched_at > $2`
 	cutoff := time.Now().Add(-ttl)
-	var blob []byte
-	err := pool.QueryRow(ctx, q, key, cutoff).Scan(&blob)
+	err = pool.QueryRow(ctx, q, key, cutoff).Scan(&blob, &fetchedAt)
 	if err != nil {
 		if errors.Is(err, ErrNoRows) {
-			return nil, false, nil
+			return nil, time.Time{}, false, nil
 		}
-		return nil, false, err
+		return nil, time.Time{}, false, err
 	}
-	return blob, true, nil
+	return blob, fetchedAt, true, nil
 }
 
 func SaveCachedConcerts(ctx context.Context, pool *pgxpool.Pool, key string, blob []byte) error {
@@ -38,15 +46,22 @@ ON CONFLICT (cache_key) DO UPDATE SET results = EXCLUDED.results, fetched_at = E
 // carries its horizon (migration 0027): the venue-local day of the first date
 // the listing does not fully cover, "" when it is complete.
 func GetCachedListing(ctx context.Context, pool *pgxpool.Pool, key string, ttl time.Duration) (blob []byte, horizon string, ok bool, err error) {
-	const q = `SELECT results, COALESCE(horizon, '') FROM concert_cache WHERE cache_key = $1 AND fetched_at > $2`
-	err = pool.QueryRow(ctx, q, key, time.Now().Add(-ttl)).Scan(&blob, &horizon)
+	blob, horizon, _, ok, err = GetCachedListingAt(ctx, pool, key, ttl)
+	return blob, horizon, ok, err
+}
+
+// GetCachedListingAt is GetCachedListing that also returns fetched_at; see
+// GetCachedConcertsAt.
+func GetCachedListingAt(ctx context.Context, pool *pgxpool.Pool, key string, ttl time.Duration) (blob []byte, horizon string, fetchedAt time.Time, ok bool, err error) {
+	const q = `SELECT results, COALESCE(horizon, ''), fetched_at FROM concert_cache WHERE cache_key = $1 AND fetched_at > $2`
+	err = pool.QueryRow(ctx, q, key, time.Now().Add(-ttl)).Scan(&blob, &horizon, &fetchedAt)
 	if err != nil {
 		if errors.Is(err, ErrNoRows) {
-			return nil, "", false, nil
+			return nil, "", time.Time{}, false, nil
 		}
-		return nil, "", false, err
+		return nil, "", time.Time{}, false, err
 	}
-	return blob, horizon, true, nil
+	return blob, horizon, fetchedAt, true, nil
 }
 
 // SaveCachedListing stores a genre listing with its horizon. The payload is

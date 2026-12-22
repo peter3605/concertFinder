@@ -69,3 +69,25 @@ func (s weeklySchedule) Next(current time.Time) time.Time {
 	}
 	return next
 }
+
+// HourlyAt returns a river.PeriodicSchedule firing once an hour, at the given
+// minute past it, UTC. It exists for the reason DailyAt does: an interval
+// re-anchors to process start, so a deploy would move every run, and a process
+// restarting more often than the interval would never fire at all. The next
+// real wall-clock occurrence is the same whenever the scheduler asks.
+func HourlyAt(minute int) river.PeriodicSchedule {
+	return hourlySchedule{minute: minute}
+}
+
+type hourlySchedule struct{ minute int }
+
+// Next returns the first occurrence strictly after current, like dailySchedule:
+// asking at the target instant gets the next hour, not the moment just run.
+func (s hourlySchedule) Next(current time.Time) time.Time {
+	c := current.UTC()
+	next := time.Date(c.Year(), c.Month(), c.Day(), c.Hour(), s.minute, 0, 0, time.UTC)
+	if !next.After(c) {
+		next = next.Add(time.Hour)
+	}
+	return next
+}

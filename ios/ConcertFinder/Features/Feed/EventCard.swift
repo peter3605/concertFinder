@@ -21,6 +21,7 @@ struct EventCard: View {
             ForEach(event.acts) { act in
                 ActRow(
                     act: act,
+                    statusLabel: act.statusLabel(in: event),
                     onToggleSave: saveAction(for: act),
                     onToggleSubscribe: subscribeAction(for: act)
                 )
@@ -29,6 +30,9 @@ struct EventCard: View {
         .padding(Metrics.gutter)
         .background(Color.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+        // Feed, Found-so-far and the signed-out list all draw this card, so
+        // one menu here covers them.
+        .contextMenu { ShowShareLink(event: event) }
     }
 
     /// Absent callback in, absent control out — the per-act closures are what
@@ -68,6 +72,9 @@ struct EventCard: View {
                      : event.date.formatted(date: .abbreviated, time: .omitted))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let label = event.statusLabel {
+                    ShowStatusBadge(label: label)
+                }
                 if event.isFestival == true {
                     Text("Festival")
                         .font(.caption2.weight(.semibold))
@@ -109,9 +116,27 @@ struct BillingLabel: View {
     }
 }
 
+/// The word for a show that is not going ahead as listed. Text, never colour
+/// alone. Used on the card and the detail screen; inside the card's combined
+/// heading, so VoiceOver reads it with the rest.
+struct ShowStatusBadge: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color(.tertiarySystemFill))
+            .clipShape(Capsule())
+    }
+}
+
 /// One artist on the bill, with its own save and subscribe controls.
 struct ActRow: View {
     let act: Act
+    /// Set only when this act's status differs from its event's.
+    var statusLabel: String?
     /// Nil where there is nobody to act on behalf of — see `EventCard`.
     var onToggleSave: (() -> Void)?
     var onToggleSubscribe: (() -> Void)?
@@ -123,6 +148,7 @@ struct ActRow: View {
                     Text(act.artist.name)
                         .font(.subheadline.weight(.medium))
                     BillingLabel(slot: act.billingSlot)
+                    if let statusLabel { ShowStatusBadge(label: statusLabel) }
                 }
                 // Why this artist is here at all. This is the product's whole
                 // differentiator -- we read your listening and scored these

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/peterho/concertfinder/internal/db"
 	"github.com/peterho/concertfinder/internal/ticketmaster"
 )
 
@@ -36,6 +37,12 @@ func statsTestPool(t *testing.T) *pgxpool.Pool {
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
 		t.Fatalf("ping: %v", err)
+	}
+	// Migrated, as every other package's pool is: without this the package
+	// fails on an empty database (CF-B42a test report, round 2).
+	if err := db.Migrate(ctx, pool, "../../migrations"); err != nil {
+		pool.Close()
+		t.Fatalf("migrate: %v", err)
 	}
 	t.Cleanup(pool.Close)
 	return pool

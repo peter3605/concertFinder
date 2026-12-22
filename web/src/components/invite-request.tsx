@@ -19,8 +19,8 @@ function messageFor(status: number): string {
   return 'Something went wrong. Please try again.';
 }
 
-export function InviteRequest() {
-  const [open, setOpen] = useState(false);
+export function InviteRequest({ startOpen = false }: { startOpen?: boolean } = {}) {
+  const [open, setOpen] = useState(startOpen);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);

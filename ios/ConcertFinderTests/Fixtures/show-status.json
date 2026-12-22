@@ -1,0 +1,145 @@
+{
+  "location": {
+    "latitude": 38.8951,
+    "longitude": -77.0364,
+    "radius_miles": 50
+  },
+  "count": 4,
+  "events": [
+    {
+      "event_key": "11111111111111111111111111111111",
+      "date": "2026-09-12T20:00:00Z",
+      "venue": "9:30 Club",
+      "city": "Washington",
+      "state": "DC",
+      "country": "US",
+      "latitude": 38.918,
+      "longitude": -77.0243,
+      "acts": [
+        {
+          "artist": {
+            "id": "3fMbdgg4jU18AjLCKBhRSm",
+            "name": "Turnstile",
+            "genres": [
+              "hardcore punk"
+            ]
+          },
+          "dedup_key": "aa11aa11aa11aa11aa11aa11aa11aa11",
+          "saved": true,
+          "status": "canceled"
+        }
+      ],
+      "links": [
+        {
+          "source": "ticketmaster",
+          "url": "https://www.ticketmaster.com/event/example"
+        }
+      ],
+      "status": "canceled"
+    },
+    {
+      "event_key": "22222222222222222222222222222222",
+      "date": "2026-09-12T20:00:00Z",
+      "venue": "The Anthem",
+      "city": "Washington",
+      "state": "DC",
+      "country": "US",
+      "latitude": 38.918,
+      "longitude": -77.0243,
+      "acts": [
+        {
+          "artist": {
+            "id": "3fMbdgg4jU18AjLCKBhRSm",
+            "name": "Turnstile",
+            "genres": [
+              "hardcore punk"
+            ]
+          },
+          "dedup_key": "bb22bb22bb22bb22bb22bb22bb22bb22",
+          "saved": true,
+          "status": "postponed"
+        }
+      ],
+      "links": [
+        {
+          "source": "ticketmaster",
+          "url": "https://www.ticketmaster.com/event/example"
+        }
+      ],
+      "status": "postponed"
+    },
+    {
+      "event_key": "33333333333333333333333333333333",
+      "date": "2026-09-12T20:00:00Z",
+      "venue": "Lincoln Theatre",
+      "city": "Washington",
+      "state": "DC",
+      "country": "US",
+      "latitude": 38.918,
+      "longitude": -77.0243,
+      "acts": [
+        {
+          "artist": {
+            "id": "3fMbdgg4jU18AjLCKBhRSm",
+            "name": "Turnstile",
+            "genres": [
+              "hardcore punk"
+            ]
+          },
+          "dedup_key": "cc33cc33cc33cc33cc33cc33cc33cc33",
+          "saved": true,
+          "status": "rescheduled",
+          "rescheduled_from": "2026-08-29"
+        }
+      ],
+      "links": [
+        {
+          "source": "ticketmaster",
+          "url": "https://www.ticketmaster.com/event/example"
+        }
+      ],
+      "status": "rescheduled",
+      "rescheduled_from": "2026-08-29"
+    },
+    {
+      "event_key": "44444444444444444444444444444444",
+      "date": "2026-09-12T20:00:00Z",
+      "venue": "Black Cat",
+      "city": "Washington",
+      "state": "DC",
+      "country": "US",
+      "latitude": 38.918,
+      "longitude": -77.0243,
+      "acts": [
+        {
+          "artist": {
+            "id": "3fMbdgg4jU18AjLCKBhRSm",
+            "name": "Turnstile",
+            "genres": [
+              "hardcore punk"
+            ]
+          },
+          "dedup_key": "dd44dd44dd44dd44dd44dd44dd44dd44"
+        }
+      ],
+      "links": [
+        {
+          "source": "ticketmaster",
+          "url": "https://www.ticketmaster.com/event/example"
+        }
+      ]
+    }
+  ],
+  "facets": {
+    "genres": [
+      {
+        "value": "hardcore punk",
+        "count": 4
+      }
+    ],
+    "venues": []
+  },
+  "computed_at": "2026-08-23T09:14:22Z",
+  "refreshing": false,
+  "complete": true
+}

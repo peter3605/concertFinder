@@ -59,4 +59,19 @@ In this order. If 1.1.0 is still in review, wait for it first.
 - [ ] CF-B38: on a phone, Create an account, "No code? Ask for an invite". Good: "Request received".
   Approve it on `/admin`, open the link in the email on the phone: the app opens with the code filled in.
 
+- [ ] CF-B43: look at one real event of each kind: canceled, postponed, rescheduled. Check that search returns it at
+  all, what `dates.status.code` says, and whether a rescheduled event keeps its event ID, and
+  whether a postponed event keeps its `localDate` (without one we skip it). Ticketmaster's docs
+  don't say. Good: the card carries the label. If search leaves canceled events out, tell the next session:
+  canceled shows would then vanish instead of being marked, and no notice would be sent.
+
+- [ ] CF-B45: share a show from the site and paste the link into Messages. Good: a preview with the show's name and day,
+  and the page opens signed out.
+
 ## iOS 1.3.0
+
+- [ ] CF-B43: with 1.3.0 on a phone and push on, the next time a show you saved is canceled or postponed: one push, and
+  tapping it opens that show with its label. Try one tap with the app
+  fully closed too: it should open the show, not just the feed.
+- [ ] CF-B45: in 1.3.0, long-press a show card: Share appears and gives a concertfinder.app/shows/ link. A tap still opens
+  the show, and the bookmark and bell still toggle (the UI tests that cover them need a session and skip in the loop).

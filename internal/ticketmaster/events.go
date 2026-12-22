@@ -45,6 +45,56 @@ type Event struct {
 	// A genre listing's acts take their genre from here, which is also what
 	// the feed's genre facet buckets them by (docs/public-path.md §5).
 	Genre string `json:",omitempty"`
+	// Status is what Ticketmaster says about the show: StatusCanceled,
+	// StatusPostponed, StatusRescheduled, or "" for everything else
+	// (CF-B43). Omitted when normal, so a listing cached before the field
+	// existed decodes as normal, which is the safe direction: it announces
+	// nothing it did not know.
+	Status string `json:",omitempty"`
+	// StatusKnown says this listing's status was read from a Ticketmaster
+	// answer by a release that knew about status (CF-B43). A listing cached
+	// before that has no such mark and reads as normal only because it said
+	// nothing: it must not vote, and must not give a row an as_of, or the first
+	// fresh listing after a deploy would look like a change and announce every
+	// old cancellation. Use StatusRead, which also counts any listing that
+	// carries a status.
+	StatusKnown bool `json:",omitempty"`
+	// AsOf is when Ticketmaster answered with this listing: the cache row's
+	// fetched_at for a cached one, the time of the request for a fetched one.
+	// Set by the caller that holds that fact and never serialized, because a
+	// cached blob has to read as old as its row, not as old as its first
+	// decode.
+	AsOf time.Time `json:"-"`
+}
+
+// StatusRead reports whether the listing's status is a fact Ticketmaster gave:
+// marked as read, or carrying a status at all (which no earlier release wrote).
+func (e Event) StatusRead() bool { return e.StatusKnown || e.Status != "" }
+
+// The statuses worth saying anything about. Ticketmaster's documented
+// dates.status.code values are onsale, offsale, canceled, postponed and
+// rescheduled (Discovery API v2, read 2026-12-21); the first two say nothing
+// about the show itself and read as normal here.
+const (
+	StatusCanceled    = "canceled"
+	StatusPostponed   = "postponed"
+	StatusRescheduled = "rescheduled"
+)
+
+// NormalizeStatus maps a dates.status.code onto the three statuses above,
+// case-insensitively and accepting the British spelling, and anything else --
+// including no value -- onto "" (normal). An unknown code must read as normal:
+// calling a show canceled on a guess is the costly direction.
+func NormalizeStatus(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "canceled", "cancelled":
+		return StatusCanceled
+	case "postponed":
+		return StatusPostponed
+	case "rescheduled":
+		return StatusRescheduled
+	}
+	return ""
 }
 
 // Attraction is one act on an event's bill.
@@ -82,6 +132,11 @@ type eventsResp struct {
 				// "America/Los_Angeles". Only used to place Start on the
 				// clock; never to compute LocalDate.
 				Timezone string `json:"timezone"`
+				// Status.Code is documented as onsale, offsale, canceled,
+				// postponed or rescheduled; see NormalizeStatus.
+				Status struct {
+					Code string `json:"code"`
+				} `json:"status"`
 			} `json:"dates"`
 			Classifications []struct {
 				Primary bool `json:"primary"`
@@ -365,15 +420,17 @@ func decodeEvents(resp eventsResp) []Event {
 			}
 		}
 		events = append(events, Event{
-			Lineup:     lineup,
-			IsFestival: isFestival,
-			ID:         e.ID,
-			Name:       e.Name,
-			URL:        e.URL,
-			Start:      start,
-			LocalDate:  localDate,
-			Venue:      v,
-			Genre:      genre,
+			Lineup:      lineup,
+			IsFestival:  isFestival,
+			ID:          e.ID,
+			Name:        e.Name,
+			URL:         e.URL,
+			Start:       start,
+			LocalDate:   localDate,
+			Venue:       v,
+			Genre:       genre,
+			Status:      NormalizeStatus(e.Dates.Status.Code),
+			StatusKnown: true,
 		})
 	}
 	return events

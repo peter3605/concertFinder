@@ -50,7 +50,17 @@ struct EventDetailView: View {
     /// list behind this screen and stayed lit here, which is the one place the
     /// user was looking. Reading through means there is a single answer.
     private var event: Event {
-        store.event(withKey: pushed.eventKey) ?? pushed
+        let own = store.event(withKey: pushed.eventKey) ?? pushed
+        // Labels are settled across the lists (`EventStores.labelled`); the
+        // bookmark, the acts and the write stay with `own`.
+        var copies: [ListCopy] = []
+        if let copy = feed.event(withKey: pushed.eventKey) {
+            copies.append(ListCopy(event: copy, readAt: feed.readAt, sendsMovedDay: false))
+        }
+        if let copy = saved.event(withKey: pushed.eventKey) {
+            copies.append(ListCopy(event: copy, readAt: saved.readAt, sendsMovedDay: true))
+        }
+        return EventStores.labelled(own, among: copies)
     }
 
     var body: some View {
@@ -72,6 +82,11 @@ struct EventDetailView: View {
         .background(Color.screenBackground)
         .navigationTitle(event.acts.first?.artist.name ?? event.venue)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShowShareLink(event: event).labelStyle(.iconOnly)
+            }
+        }
         .sheet(item: $safariURL) { url in
             SafariView(url: url)
                 .ignoresSafeArea()
@@ -94,7 +109,11 @@ struct EventDetailView: View {
                  : event.date.formatted(date: .complete, time: .omitted))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            if let label = event.statusLabel {
+                ShowStatusBadge(label: label)
+            }
         }
+        .accessibilityElement(children: .combine)
     }
 
     private var lineup: some View {
@@ -104,6 +123,7 @@ struct EventDetailView: View {
             ForEach(event.acts) { act in
                 ActRow(
                     act: act,
+                    statusLabel: act.statusLabel(in: event),
                     onToggleSave: { Task { await store.toggleSave(act: act) } },
                     onToggleSubscribe: { Task { await store.toggleSubscribe(act: act) } }
                 )
@@ -118,7 +138,7 @@ struct EventDetailView: View {
 
     private var tickets: some View {
         VStack(alignment: .leading, spacing: Metrics.tight) {
-            Text("Tickets").font(.headline)
+            Text(event.ticketsTitle).font(.headline)
             ForEach(event.links, id: \.url) { link in
                 if let url = link.url {
                     Button {
@@ -130,8 +150,11 @@ struct EventDetailView: View {
                         HStack {
                             Text(link.label)
                             Spacer()
-                            Image(systemName: "arrow.up.right.square")
-                                .foregroundStyle(.secondary)
+                            // A canceled show's link is plain text: nothing to buy.
+                            if !event.isCanceled {
+                                Image(systemName: "arrow.up.right.square")
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
@@ -147,13 +170,15 @@ struct EventDetailView: View {
 
     private var actions: some View {
         VStack(spacing: Metrics.tight) {
-            Button {
-                Task { await addToCalendar() }
-            } label: {
-                Label("Add to Calendar", systemImage: "calendar.badge.plus")
-                    .frame(maxWidth: .infinity)
+            if event.offersCalendar {
+                Button {
+                    Task { await addToCalendar() }
+                } label: {
+                    Label("Add to Calendar", systemImage: "calendar.badge.plus")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
 
             Button {
                 openInMaps()

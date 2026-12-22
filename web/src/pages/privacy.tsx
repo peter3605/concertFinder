@@ -74,6 +74,7 @@ export default function PrivacyPage() {
         </li>
         <li><strong>Your location and search radius.</strong> The city or coordinates you set for concert search. On iPhone this is a one-time, coarse fix you ask for; nothing is tracked in the background.</li>
         <li><strong>Concerts you save.</strong> A list of shows you've bookmarked.</li>
+        <li><strong>Notices we sent you.</strong> A note of which canceled or postponed shows we have already told you about, so we tell you once. It is removed when the show is, or when you delete your account.</li>
         <li><strong>Artists you subscribe to.</strong> The artists you follow for new-show alerts.</li>
         <li><strong>Email and notification preferences.</strong> Whether you want the digest, alerts and push notifications.</li>
         <li>

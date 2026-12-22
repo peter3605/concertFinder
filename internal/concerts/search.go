@@ -552,11 +552,13 @@ func cacheKey(prefix, artistID string, loc Location) string {
 
 func loadOrFetchTM(ctx context.Context, d SearchDeps, artistID, attractionID string, loc Location) ([]ticketmaster.Event, error) {
 	key := cacheKey(CachePrefixTicketmaster, artistID, loc)
-	if blob, ok, err := db.GetCachedConcerts(ctx, d.Pool, key, d.CacheTTL); err != nil {
+	if blob, fetchedAt, ok, err := db.GetCachedConcertsAt(ctx, d.Pool, key, d.CacheTTL); err != nil {
 		slog.Warn("cache read failed", "key", key, "err", err)
 	} else if ok {
 		var out []ticketmaster.Event
 		if err := json.Unmarshal(blob, &out); err == nil {
+			// A cached listing is as old as its row, not as new as this scan.
+			stampAsOf(out, fetchedAt)
 			return out, nil
 		}
 	}
@@ -579,6 +581,7 @@ func loadOrFetchTM(ctx context.Context, d SearchDeps, artistID, attractionID str
 	// site having to say anything.
 	morePages := func() bool { return rate.Allow(ctx, rate.SourceTicketmaster) }
 
+	askedAt := time.Now()
 	evs, complete, err := d.TM.SearchEvents(ctx, attractionID, loc.Latitude, loc.Longitude, loc.RadiusMiles, morePages)
 	if err != nil {
 		if len(evs) == 0 {
@@ -607,7 +610,36 @@ func loadOrFetchTM(ctx context.Context, d SearchDeps, artistID, attractionID str
 			_ = db.SaveCachedConcerts(ctx, d.Pool, key, blob)
 		}
 	}
+	stampAsOf(evs, askedAt)
 	return evs, nil
+}
+
+// stampAsOf records when Ticketmaster answered on each listing. The time is
+// not part of the cached blob (ticketmaster.Event.AsOf is never serialized):
+// it comes from the cache row, so a listing served from the cache for twelve
+// hours stays twelve hours old and cannot overwrite a newer answer someone
+// else's scan stored meanwhile (CF-B43).
+//
+// A listing cached before status existed has no mark that its status was read,
+// so it gets no time and does not vote (see ticketmaster.Event.StatusKnown).
+func stampAsOf(evs []ticketmaster.Event, at time.Time) {
+	for i := range evs {
+		if evs[i].StatusRead() {
+			evs[i].AsOf = at
+		}
+	}
+}
+
+// applyListing copies what a Ticketmaster listing says about the show itself
+// onto a concert built from it: its status (and the right to vote on it when
+// listings merge), when it was asked, and its event ID (CF-B43).
+func applyListing(c *Concert, e ticketmaster.Event) {
+	c.Status = e.Status
+	c.voted = e.StatusRead()
+	c.AsOf = e.AsOf
+	if e.ID != "" {
+		c.EventIDs = []string{e.ID}
+	}
 }
 
 func artistRefFromTarget(a Target) ArtistRef {
@@ -630,6 +662,8 @@ func tmEventToConcert(e ticketmaster.Event, a Target) Concert {
 		EventName:  e.Name,
 		IsFestival: e.IsFestival,
 	}
+	applyListing(&c, e)
+	c.Lineup = lineupNames(e.Lineup)
 	names := make([]string, 0, len(e.Lineup))
 	for _, at := range e.Lineup {
 		names = append(names, at.Name)

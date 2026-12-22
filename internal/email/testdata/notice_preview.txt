@@ -1,0 +1,22 @@
+Subject: Changes to 2 shows you saved
+
+Shows you saved have changed
+2 shows you saved have changed.
+
+Canceled — Wet Leg — Thu Mar 4
+  Brooklyn Steel · Brooklyn, NY
+  Check your tickets with the seller about a refund.
+  Event page: https://www.ticketmaster.com/event/s1
+
+Postponed — Snail Mail — Sat Apr 10
+  Brooklyn Steel · Brooklyn, NY
+  No new date yet as far as we know. Tickets are usually still valid; check with the seller.
+  Event page: https://www.ticketmaster.com/event/s2
+
+See all in ConcertFinder: https://concertfinder.app/
+
+---
+You get this because alerts are on and you saved these shows.
+Manage email preferences: https://concertfinder.app/settings
+Unsubscribe: https://concertfinder.app/api/unsubscribe?token=preview
+Powered by Spotify

@@ -16,10 +16,10 @@ import (
 
 // recordingRoundTripper refuses every Ticketmaster request and remembers
 // which paths and queries were asked for. The refusal is deliberate: a
-// successful empty fetch is cached as a tm: row in concert_cache, and
-// internal/db's TestScanCachedConcerts counts every tm: row in the shared test
-// database while packages run in parallel. A 400 is not retried and caches
-// nothing, and this test only needs to see which request went out.
+// successful empty fetch is cached as a tm: row in concert_cache of the
+// shared test database, where other packages' tests read whole tables
+// while packages run in parallel. A 400 is not retried and caches nothing,
+// and this test only needs to see which request went out.
 type recordingRoundTripper struct {
 	mu   sync.Mutex
 	seen []string

@@ -1,4 +1,5 @@
-# Only the landing page and the two policy pages are readable without a
+# Only the landing page, the two policy pages and /shows/ (the share page, which
+# carries noindex: a crawler must fetch it to see that) are readable without a
 # session. Everything else answers a crawler with the login screen, so letting
 # it walk them spends crawl budget on identical HTML — and /api/ is not a
 # document surface at all.

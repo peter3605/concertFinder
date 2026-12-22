@@ -51,6 +51,9 @@ final class FeedModel {
     private(set) var error: APIError?
     /// True when what is on screen came from disk rather than the network.
     private(set) var isShowingCachedData = false
+    /// See `EventStore.readAt`. For the copy shown from disk it is when this
+    /// app wrote that entry, so an old cache never outranks a list read since.
+    private(set) var readAt: Date?
     /// A rescan is in flight. Distinct from `isRefreshing`, which is the
     /// server telling us a scan exists — this one is "the user just tapped".
     private(set) var isRescanning = false
@@ -68,6 +71,12 @@ final class FeedModel {
     /// push notification can drive it. Views own their own paths only until
     /// something outside the view has to navigate.
     var path = NavigationPath()
+    /// Raised by `reset()` and by each `openEvent`; a tap that sees it change
+    /// after an await has been replaced and must touch nothing.
+    private var openGeneration = 0
+    /// The path depth right after the tap in flight pushed its show, while that
+    /// tap is still reloading. Lets a second tap take the first one back.
+    private var tapOpenedDepth: Int?
 
     var filters: Filters {
         didSet {
@@ -263,9 +272,11 @@ final class FeedModel {
 
     func load() async {
         isLoading = events.isEmpty
+        let sentAt = Date()
         do {
             let response = try await api.concerts(filters: filters)
             apply(response)
+            readAt = sentAt
             await SnapshotCache.shared.store(response)
             markFirstRunCompleteIfSettled(response)
             offerPushPromptIfEarned(response)
@@ -405,11 +416,54 @@ final class FeedModel {
     /// not yet proof of anything: the notification exists precisely because a
     /// show was announced since the last fetch, so the absence is fetched
     /// against once before it is believed.
-    func openEvent(withKey key: String) async {
+    ///
+    /// A show the feed holds opens at once and is then reloaded, because a
+    /// status notice is about a change since the feed was loaded and the key
+    /// does not change with it; the screen reads through the lists and
+    /// updates. A failed reload leaves the loaded copy. A show the feed does
+    /// not hold is looked for after the reload, then in Saved, before the
+    /// banner is believed.
+    func openEvent(withKey key: String, saved: SavedModel? = nil) async {
+        // A newer tap, or a sign-out, ends this one. The counter rather than
+        // `Task.isCancelled` alone because `reset()` can run before SwiftUI
+        // cancels the task, and a cancelled task still carries on past its
+        // awaits unless it looks.
+        openGeneration += 1
+        let generation = openGeneration
+        func superseded() -> Bool { generation != openGeneration || Task.isCancelled }
+
+        // The previous tap's show is still opening under this one: take it
+        // back, so two taps in a row leave only the second.
+        if let depth = tapOpenedDepth, path.count == depth { path.removeLast() }
+        tapOpenedDepth = nil
         missingDeepLinkEvent = false
-        if push(eventWithKey: key) { return }
+        defer { if generation == openGeneration { tapOpenedDepth = nil } }
+
+        // A show the feed holds opens at once; the screen reads through the
+        // lists, so the reload below updates it in place instead of the tap
+        // waiting on the network with nothing on screen.
+        let heldAtOnce = push(eventWithKey: key)
+        if heldAtOnce { tapOpenedDepth = path.count }
         await load()
+        if superseded() { return }
+        if heldAtOnce {
+            // The reload dropped it from the feed: Saved may still hold it,
+            // and the screen falls back to whichever list does. No banner,
+            // the show is already open.
+            if !events.contains(where: { $0.eventKey == key }), let saved {
+                await saved.load()
+            }
+            return
+        }
         if push(eventWithKey: key) { return }
+        if let saved {
+            await saved.load()
+            if superseded() { return }
+            if let event = saved.event(withKey: key) {
+                path.append(event)
+                return
+            }
+        }
         // Filters are the other reason a key can be absent, and clearing
         // someone's filters to reveal a card would be a surprising thing to do
         // to their screen. Say so instead.
@@ -433,6 +487,11 @@ final class FeedModel {
     /// poll task keeps fetching against a token that no longer exists.
     func reset() {
         stopPolling()
+        // Ends any tap still being opened; see `openEvent`. Before SwiftUI
+        // has cancelled its task, which it may do after this runs.
+        openGeneration += 1
+        tapOpenedDepth = nil
+        readAt = nil
         // Unconditionally, not via `setRetryAfter(nil)`: that returns early
         // when the value is already nil, which leaves this depending on the
         // invariant that no timer outlives its instant rather than saying so.
@@ -489,6 +548,7 @@ final class FeedModel {
         location = entry.location
         computedAt = entry.computedAt
         complete = entry.complete
+        readAt = min(entry.cachedAt, Date())
         isShowingCachedData = true
     }
 
@@ -522,9 +582,11 @@ final class FeedModel {
             stopPolling()
             return false
         }
+        let sentAt = Date()
         do {
             let response = try await api.concerts(filters: filters)
             apply(response)
+            readAt = sentAt
             await SnapshotCache.shared.store(response)
             markFirstRunCompleteIfSettled(response)
             offerPushPromptIfEarned(response)

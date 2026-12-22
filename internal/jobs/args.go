@@ -200,3 +200,41 @@ func (SeedDiscoverArgs) InsertOpts() river.InsertOpts {
 		},
 	}
 }
+
+// SweepShowNoticesArgs is the hourly tick that finds who is owed a notice about
+// a saved show that was canceled or postponed (CF-B43). It carries nothing: the
+// database says who is owed what, so a restart or a missed hour is made up by
+// the next one.
+type SweepShowNoticesArgs struct{}
+
+func (SweepShowNoticesArgs) Kind() string { return "sweep_show_notices" }
+
+// SendShowNoticeArgs sends one person's owed notices on one channel as one
+// message. It names no shows: the job asks the database again, so what it sends
+// is what is owed when it runs.
+type SendShowNoticeArgs struct {
+	UserID  uuid.UUID `json:"user_id"`
+	Channel string    `json:"channel"` // "email" | "push"
+}
+
+func (SendShowNoticeArgs) Kind() string { return "send_show_notice" }
+
+// InsertOpts: bounded retries as every send has (EmailMaxAttempts is the same
+// number as PushMaxAttempts), and one job per (person, channel) in any
+// non-terminal state, so two sweeps in a row queue one send. Terminal states stay
+// out, so a finished job does not block the notice owed next week.
+func (SendShowNoticeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		MaxAttempts: EmailMaxAttempts,
+		UniqueOpts: river.UniqueOpts{
+			ByArgs: true,
+			ByState: []rivertype.JobState{
+				rivertype.JobStateAvailable,
+				rivertype.JobStatePending,
+				rivertype.JobStateRunning,
+				rivertype.JobStateScheduled,
+				rivertype.JobStateRetryable,
+			},
+		},
+	}
+}
