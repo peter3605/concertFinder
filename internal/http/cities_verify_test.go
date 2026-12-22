@@ -7,6 +7,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/peterho/concertfinder/internal/concerts"
+	"github.com/peterho/concertfinder/internal/db"
+	"github.com/peterho/concertfinder/internal/jobs"
 )
 
 // CF-B47a verification: cases the implementer's tests leave open.
@@ -151,5 +155,59 @@ func TestMigration0035DownThenUp(t *testing.T) {
 	}
 	if _, err := e.pool.Exec(ctx, `INSERT INTO user_cities (user_id, latitude, longitude, radius_miles, label) VALUES ($1, 1, 1, 25, 'Y')`, id); err != nil {
 		t.Errorf("insert after up: %v", err)
+	}
+}
+
+// CF-B48c: both privacy texts say removing a city deletes the list of shows
+// found there but not the notes of what alerts have covered, and that turning
+// the alert off removes the places.
+func TestDeletingACityKeepsWhatItsAlertsHaveCovered(t *testing.T) {
+	e := newCitiesEnv(t)
+	ctx := context.Background()
+	id, tok := e.user("", false)
+	c := decode[cityDTO](t, e.do(tok, "POST", "/me/cities", `{"latitude":41.88,"longitude":-87.63,"radius_miles":40}`))
+	key := jobs.LocationKey(concerts.Location{Latitude: 41.88, Longitude: -87.63, RadiusMiles: 40})
+	if err := db.UpsertConcertSnapshot(ctx, e.pool, db.ConcertSnapshot{UserID: id, LocationKey: key, DedupKeys: []string{}, ComputedAt: time.Now(), Complete: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO user_subscribed_artists (user_id, spotify_artist_id) VALUES ($1, 'tm:A1')`,
+		`INSERT INTO user_alert_known (user_id, dedup_key, channel) VALUES ($1, 'show-1', 'email')`,
+	} {
+		if _, err := e.pool.Exec(ctx, q, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO user_alert_baselines (user_id, artist_id, location_key) VALUES ($1, 'tm:A1', $2)`, id, key); err != nil {
+		t.Fatal(err)
+	}
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := e.pool.QueryRow(ctx, q, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const baselines = `SELECT count(*) FROM user_alert_baselines WHERE user_id = $1`
+
+	if rec := e.do(tok, "DELETE", "/me/cities/"+c.ID, ""); rec.Code != 204 {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if n := count(`SELECT count(*) FROM user_concert_snapshots WHERE user_id = $1`); n != 0 {
+		t.Errorf("%d snapshots left, want 0", n)
+	}
+	if n := count(baselines); n != 1 {
+		t.Errorf("%d noted places after removing the city, want 1", n)
+	}
+	if n := count(`SELECT count(*) FROM user_alert_known WHERE user_id = $1`); n != 1 {
+		t.Errorf("%d noted shows after removing the city, want 1", n)
+	}
+
+	if err := db.UnsubscribeArtists(ctx, e.pool, id, []string{"tm:A1"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(baselines); n != 0 {
+		t.Errorf("%d noted places after turning the alert off, want 0", n)
 	}
 }

@@ -9,7 +9,7 @@ The agent loop's work on the post-launch milestone (`work/PLAN.md`). Draft: merg
 - [x] CF-B44 On-sale times and reminders (reminders are off until `ON_SALE_REMINDER_HOURS` is set)
 - [x] CF-B45 Share a show
 - [x] CF-B46 iOS widget
-- [ ] CF-B47 More than one city (server and site done; the app part blocked: work/BLOCKED.md)
+- [x] CF-B47 More than one city (accounts without Spotify)
 - [x] CF-B48 Prepare iOS 1.3.0
 
 Merge in pieces: 1 ends at c933cd4 (CF-B41), 2 at 596da0d (CF-B45), 3 at the branch tip (CF-B48: iOS 1.3.0).

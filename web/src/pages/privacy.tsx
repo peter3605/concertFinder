@@ -184,7 +184,10 @@ export default function PrivacyPage() {
       <ul>
         <li>Ticketmaster Discovery API (concert listings and the artist picker)</li>
         <li>MusicBrainz (for artist website resolution)</li>
-        <li>OpenStreetMap Nominatim (for venue geocoding)</li>
+        <li>
+          OpenStreetMap Nominatim (to find the cities you type and the venues we
+          list)
+        </li>
       </ul>
 
       <h2>Your choices and deletion</h2>

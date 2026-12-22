@@ -107,7 +107,7 @@ Checks on the TestFlight build:
   the widgets say "Sign in".
 
 - [ ] CF-B48: before submitting, read the changed privacy text, which is a draft: on the site (/privacy) the bullets on places, notices and
-  artist alerts, "Your choices", and what email is used for; in the app, Settings, Privacy, "What we store". Read the store text and review
+  artist alerts, "Your choices", "Third parties we contact", and what email is used for; in the app, Settings, Privacy, "What we store". Read the store text and review
   notes in `docs/store-copy.md` too. They mention on-sale reminders, so set `ON_SALE_REMINDER_HOURS` first (CF-B44 below).
 - [ ] CF-B48: with a very large text size in iOS Settings, look at the feed's notification offer (a half-height sheet whose text grew). Good:
   all the words and both buttons can be reached.

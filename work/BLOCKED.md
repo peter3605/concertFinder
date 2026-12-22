@@ -65,7 +65,19 @@ is a decision; the orchestrator does not reopen it.
   screen, so the page scrolls sideways. Older than this work.
   Answer (2026-12-22): groom it. Peter will groom it.
 
+- **2026-12-22, from CF-B48c: groom a small story, before 1.3.0's privacy text is final?** If a city is removed while its scan is running or
+  queued, the scan writes that city's list of shows back, and it stays for up to 30 days. Nobody else sees it, but the privacy
+  sentence "removing one deletes the list of shows we found there" (site and app) is then not true. Found by reading, not reproduced. Fix:
+  the scan checks that the city still exists before it stores. Recommended: do it before submitting 1.3.0. Assumed: wording kept, code left.
+
+- **2026-12-22, from CF-B47d: groom a small story?** The city polling tests wait on the real 10 s poll, so the full iOS run is 480 to 500 s
+  here (the loop's limit is 600 s) and the CI job went from about 7 to 15 minutes. Fix: let tests set the poll interval. Recommended before
+  more polling tests are added. Assumed: left as it is.
+
 ## Blocked tasks
+
+None. The entries below are kept for their answers.
+
 
 - **CF-B47d, other cities in the iOS app. Stash `CF-B47d blocked (round 3)`, sha `94e1a3baedf695d79ee61b16e66fb0c719d8e540`** (iOS
   code and tests; replaces the older `8be28c5`). The polling path is fixed and the tester passed everything (265 tests). The final

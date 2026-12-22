@@ -3,34 +3,33 @@
 The orchestrator keeps this file current and rewrites it after every task. After a compaction or a
 restart, this file and `PLAN.md` are the source of truth, not the conversation.
 
-## Summary (second run, finished 2026-12-22)
+## Summary (third run, finished 2026-12-22)
 
-Every task in `PLAN.md` is done or blocked. Draft PR #130; nothing merged.
+Every task in `PLAN.md` is done; nothing is blocked. Draft PR #130; nothing merged.
 
-**Done this run:** CF-B42 alerts for picked artists (server, site, app, and a fix for card and /subscribe bells that stored a wrong ID),
-CF-B44 on-sale times and reminders (server, site, app), CF-B48 second part (store, review and privacy text). Done in the first run:
-CF-B38, B39, B40, B41, B43, B45, B46, B48, and CF-B47's server and site parts.
+**Done this run:** CF-B47d, more than one city in the app (c7624ad). A tapped alert for a show in another city opens it, and a pull-to-refresh
+on a removed city goes back to All. CF-B48c: the 1.3.0 store, review and privacy text covers extra cities (the branch tip).
+Done in earlier runs: CF-B38 to CF-B46, CF-B47's server and site, CF-B48's first two parts.
 
-**Blocked:** CF-B47d, extra cities in the app. Its third round fixed the polling; the final review then found that a tapped alert for an
-extra-city show opens a "missing" banner. Stash `94e1a3b`. Asks for a fourth round. 1.3.0's text does not mention cities.
+**Needs Peter (work/BLOCKED.md, entries with an empty Answer):** a scan under way when its city is removed can write that city's list back,
+which makes one privacy sentence untrue (recommended before submitting 1.3.0); the slow iOS polling tests. Stories he said he will groom: see the answers.
 
-**Needs Peter (work/BLOCKED.md, entries with an empty Answer):** the fourth round for CF-B47d; the on-sale reminder setting; stories to groom.
+**After merging:** `docs/checklists/after-merge.md`. Before submitting 1.3.0: set `ON_SALE_REMINDER_HOURS` to 24 and redeploy, and read
+the privacy text (a draft). The city screens were not looked at on a simulator or phone.
 
-**After merging:** `docs/checklists/after-merge.md`. Before submitting 1.3.0: set `ON_SALE_REMINDER_HOURS`, and read the privacy text (a draft).
+**Known and accepted in CF-B47d** (`CF-B47d-review.md`, Round 3): if a request fails while an alert is opening, the "missing" banner or an
+empty feed with "Try again" can still show; tapping a show outside the chosen city moves the picker to All.
 
 **Merge pieces:** 1 ends at c933cd4, 2 at 596da0d, 3 at the branch tip.
 
-**CI:** red from the CF-B44b push until a97e529. A test hung on the 4-CPU runner because four sends at once used up a pool of four connections.
-Production has 20 for five workers. The test pools now match production and a test pins that margin (`CF-B44b-ci` reports).
-
-**Stashes that can be dropped:** `8be28c5` (replaced by `94e1a3b`) and `85d4514` (committed as ecc0f1b).
+**Stashes that can be dropped:** `94e1a3b` (committed as c7624ad), `8be28c5` (older copy of it), `85d4514` (committed as ecc0f1b).
 
 ## Now
 
 - Milestone: post-launch
 - Branch: `loop/post-launch`, from `main` at 9b6cebd
 - Draft PR: #130 (body in `work/pr-body.md`); CI green on the first push
-- Third run (2026-12-22): CF-B47d passed in fix round 4 (324 iOS tests, 477 s). CF-B47 complete. Now: CF-B48c, the 1.3.0 text for cities.
+- Third run (2026-12-22): finished. CF-B47d passed in fix round 4 (324 iOS tests, 477 s), CF-B48c after 1 fix round (1177 Go tests).
 - iOS baseline on 4e67669: 261 tests, `== ios checks passed`, 115 s. `origin/main` has nothing new. CI green.
 - CF-B48b passed after 1 fix round (1176 Go tests, 261 iOS tests).
 - CF-B44d passed first time (260 iOS tests). CF-B44 complete. Its review's test items go into CF-B48b.
@@ -44,7 +43,7 @@ Production has 20 for five workers. The test pools now match production and a te
   (`CF-B42d-review.md`, Should fix).
 - CF-B42b passed first time (1086 Go tests). It turned up an old bug: the site's card and /subscribe bells send `tm%3A<id>`, the server
   stores it undecoded, and it matches no act. Added CF-B42d for it, with the review's onboarding race. Server decodes, 0037 repairs.
-- CF-B47d blocked again after round 3: polling fixed and tested, but the final review found `openEvent` ignores cities. Stash 94e1a3b.
+- (Superseded by round 4.) CF-B47d blocked again after round 3: polling fixed and tested, but the final review found `openEvent` ignores cities. Stash 94e1a3b.
 - iOS full run: 438 s without CF-B47d's last tests, 508 s with; the limit is 600 s. With CF-B47d stashed it is far shorter.
 - Second run done: CF-B42a passed after round 3 (1085 Go tests, migration 0036; next is 0037). Its stash 85d4514 is committed now
   and can be dropped. For CF-B44: split the coverage rule out of `notifyAlerts` before adding to it (`CF-B42a-review.md`, Round 2).
